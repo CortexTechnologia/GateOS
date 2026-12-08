@@ -1,11 +1,52 @@
 const express = require('express');
 const router = express.Router();
-const prisma = require('../config/prisma');
-const { authenticate, isAdmin } = require('../middlewares/auth');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const prisma = require('../config/prisma');
+const { authenticate, isAdmin } = require('../middlewares/auth');
+const asaasService = require('../services/asaasService');
+const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
 router.use(authenticate, isAdmin);
+
+router.get('/info', async (req, res) => {
+    try {
+        const condominio = await prisma.condominio.findUnique({
+            where: { id: req.user.condominioId },
+            select: {
+                id: true,
+                nome: true,
+                qtdUnidades: true,
+                accessCode: true,
+                codeExpiresAt: true,
+                statusPagamento: true,
+                trialEndsAt: true
+            }
+        });
+
+        if (!condominio) {
+            return res.status(404).json({ error: 'Condomínio não encontrado.' });
+        }
+
+        const totalMoradores = await prisma.user.count({
+            where: { condominioId: condominio.id, role: 'morador' }
+        });
+
+        const codigoAtivo =
+            condominio.accessCode &&
+            condominio.codeExpiresAt &&
+            new Date() <= new Date(condominio.codeExpiresAt);
+
+        res.json({
+            ...condominio,
+            accessCode: codigoAtivo ? condominio.accessCode : null,
+            codeExpiresAt: codigoAtivo ? condominio.codeExpiresAt : null,
+            totalMoradores
+        });
+    } catch (e) {
+        res.status(500).json({ error: 'Erro ao consultar dados do condomínio.' });
+    }
+});
 
 router.post('/gerar-convite', async (req, res) => {
     try {
@@ -24,54 +65,49 @@ router.post('/gerar-convite', async (req, res) => {
 });
 
 router.put('/atualizar-unidades', async (req, res) => {
-    const { novaQuantidade } = req.body;
+    const novaQuantidade = parseInt(req.body.novaQuantidade, 10);
 
-    if (!novaQuantidade || novaQuantidade < 1) {
-        return res.status(400).json({ error: 'Quantidade inválida.' });
+    if (!Number.isInteger(novaQuantidade) || novaQuantidade < 1) {
+        return res.status(400).json({ error: 'Quantidade inválida. Informe um número inteiro maior que zero.' });
     }
 
     try {
         const condominio = await prisma.condominio.findUnique({ where: { id: req.user.condominioId } });
-        
-        // Impede que ele reduza para um número menor do que a quantidade de moradores já cadastrados
-        const moradoresAtuais = await prisma.user.count({ where: { condominioId: condominio.id } });
+        if (!condominio) return res.status(404).json({ error: 'Condomínio não encontrado.' });
+
+        const moradoresAtuais = await prisma.user.count({
+            where: { condominioId: condominio.id, role: 'morador' }
+        });
+
         if (novaQuantidade < moradoresAtuais) {
-            return res.status(400).json({ 
-                error: `Você já tem ${moradoresAtuais} moradores cadastrados. Remova acessos antigos antes de reduzir o plano.` 
+            return res.status(400).json({
+                error: `Você já tem ${moradoresAtuais} moradores cadastrados. Remova acessos antigos antes de reduzir o plano.`
             });
         }
 
-        // 1. Atualiza no nosso banco de dados
+        if (condominio.asaasId) {
+            const novoValorTotal = novaQuantidade * VALOR_POR_UNIDADE;
+            await asaasService.atualizarValorAssinatura(condominio.asaasId, novoValorTotal);
+        }
+
         await prisma.condominio.update({
             where: { id: req.user.condominioId },
             data: { qtdUnidades: novaQuantidade }
         });
 
-        // 2. Se ele já tiver integração financeira, avisa o Asaas da mudança de valor!
-        if (condominio.asaasId) {
-            const VALOR_POR_UNIDADE = 5.00;
-            const novoValorTotal = novaQuantidade * VALOR_POR_UNIDADE;
-            
-            // Aqui você chamaria uma função do seu asaasService para atualizar a assinatura
-            // await asaasService.atualizarValorAssinatura(condominio.asaasId, novoValorTotal);
-        }
-
         res.json({ message: 'Plano atualizado com sucesso!', unidades: novaQuantidade });
     } catch (e) {
-        res.status(500).json({ error: 'Erro ao atualizar dados do condomínio.' });
+        console.error('Erro ao atualizar unidades:', e);
+        res.status(500).json({ error: e.message || 'Erro ao atualizar dados do condomínio.' });
     }
 });
 
-// ==========================================
-// GESTÃO DE MORADORES E INQUILINOS
-// ==========================================
-
-// 1. Listar todos os moradores
 router.get('/moradores', async (req, res) => {
     try {
         const moradores = await prisma.user.findMany({
             where: { condominioId: req.user.condominioId, role: 'morador' },
-            select: { id: true, email: true, unitType: true, unitNumber: true, unitBlock: true }
+            select: { id: true, email: true, unitType: true, unitNumber: true, unitBlock: true },
+            orderBy: { createdAt: 'desc' }
         });
         res.json(moradores);
     } catch (e) {
@@ -79,29 +115,35 @@ router.get('/moradores', async (req, res) => {
     }
 });
 
-// 2. Síndico altera a senha de um morador (Airbnb)
 router.put('/moradores/:id/senha', async (req, res) => {
     const { novaSenha } = req.body;
-    if (!novaSenha || novaSenha.length < 6) return res.status(400).json({ error: 'Mínimo de 6 caracteres.' });
+    if (typeof novaSenha !== 'string' || novaSenha.length < 6) {
+        return res.status(400).json({ error: 'Mínimo de 6 caracteres.' });
+    }
 
     try {
         const hash = await bcrypt.hash(novaSenha, 10);
-        await prisma.user.updateMany({
-            where: { id: req.params.id, condominioId: req.user.condominioId },
+        const result = await prisma.user.updateMany({
+            where: { id: req.params.id, condominioId: req.user.condominioId, role: 'morador' },
             data: { password: hash }
         });
+        if (result.count === 0) {
+            return res.status(404).json({ error: 'Morador não encontrado.' });
+        }
         res.json({ message: 'Senha atualizada com sucesso!' });
     } catch (e) {
         res.status(500).json({ error: 'Erro ao alterar senha do morador.' });
     }
 });
 
-// 3. Síndico exclui o inquilino (Fim do Airbnb)
 router.delete('/moradores/:id', async (req, res) => {
     try {
-        await prisma.user.deleteMany({
-            where: { id: req.params.id, condominioId: req.user.condominioId }
+        const result = await prisma.user.deleteMany({
+            where: { id: req.params.id, condominioId: req.user.condominioId, role: 'morador' }
         });
+        if (result.count === 0) {
+            return res.status(404).json({ error: 'Morador não encontrado.' });
+        }
         res.json({ message: 'Acesso do morador revogado!' });
     } catch (e) {
         res.status(500).json({ error: 'Erro ao remover morador.' });

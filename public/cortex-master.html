@@ -3,114 +3,588 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cortex Technologia | Master SGBD</title>
+    <title>GateOS | Cortex Master</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { background-color: #0f172a; font-family: 'Inter', sans-serif; }
-        .navbar-custom { background: rgba(15, 23, 42, 0.9); border-bottom: 1px solid #334155; }
-        .text-primary-custom { color: #3b82f6 !important; }
-        .card-metric { background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; transition: 0.3s; }
-        .card-metric:hover { transform: translateY(-5px); border-color: #3b82f6; }
-        .table-custom { --bs-table-bg: transparent; --bs-table-color: #cbd5e1; --bs-table-border-color: #334155; }
-        .login-box { max-width: 400px; margin: 100px auto; background-color: #1e293b; border: 1px solid #334155; border-radius: 16px; }
-        .form-control { background-color: #0f172a; border-color: #334155; color: white; }
-        .form-control:focus { background-color: #0f172a; border-color: #3b82f6; color: white; box-shadow: none; }
-        .btn-custom { background-color: #3b82f6; color: white; font-weight: bold; border: none; }
-        .btn-custom:hover { background-color: #2563eb; color: white; }
+        :root {
+            --bg: #0b0d10;
+            --surface: #12151b;
+            --surface-elevated: #181c24;
+            --border: #242934;
+            --border-strong: #323947;
+            --text: #edf0f5;
+            --text-muted: #8b93a5;
+            --text-subtle: #5d6575;
+            --accent: #2563eb;
+        }
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            min-height: 100vh;
+        }
+        .mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        .tnum {
+            font-variant-numeric: tabular-nums;
+        }
+        .navbar-custom {
+            background: rgba(18, 21, 27, 0.94);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid var(--border);
+        }
+        .brand-divider {
+            color: var(--border-strong);
+            margin: 0 6px;
+        }
+        .card-metric {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            height: 100%;
+        }
+        .metric-label {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .metric-value {
+            font-size: 1.55rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: var(--text);
+            line-height: 1.2;
+        }
+        .metric-sub {
+            font-size: 0.76rem;
+            color: var(--text-subtle);
+            margin-top: 6px;
+        }
+        .toolbar-surface {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px 8px 0 0;
+            border-bottom: none;
+            padding: 12px 16px;
+        }
+        .filter-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            background: var(--bg);
+            padding: 3px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+        }
+        .filter-pill {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            font-weight: 500;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+        .filter-pill:hover {
+            color: var(--text);
+        }
+        .filter-pill.active {
+            background: var(--surface-elevated);
+            color: var(--text);
+            border-color: var(--border-strong);
+        }
+        .search-input-wrap {
+            position: relative;
+            min-width: 240px;
+            flex: 1;
+            max-width: 340px;
+        }
+        .search-input-wrap i {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-subtle);
+            font-size: 0.85rem;
+        }
+        .search-input-wrap input {
+            padding-left: 32px;
+        }
+        .table-container {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 0 0 8px 8px;
+            overflow: hidden;
+        }
+        .table-custom {
+            --bs-table-bg: transparent;
+            --bs-table-color: var(--text);
+            --bs-table-border-color: var(--border);
+            --bs-table-hover-bg: rgba(255, 255, 255, 0.02);
+        }
+        .table-custom thead th {
+            background: var(--surface-elevated);
+            color: var(--text-muted);
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-top: 1px solid var(--border);
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+        .table-custom tbody td {
+            vertical-align: middle;
+        }
+        .login-wrap {
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 20px;
+        }
+        .login-box {
+            width: 100%;
+            max-width: 380px;
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        .form-control, .form-select {
+            background-color: var(--bg);
+            border-color: var(--border);
+            color: var(--text);
+            font-size: 0.875rem;
+        }
+        .form-control:focus, .form-select:focus {
+            background-color: var(--bg);
+            border-color: var(--accent);
+            color: var(--text);
+            box-shadow: none;
+        }
+        .form-control::placeholder {
+            color: var(--text-subtle);
+        }
+        .modal-content {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        .modal-header, .modal-footer {
+            border-color: var(--border);
+        }
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            letter-spacing: 0.02em;
+        }
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .action-btn {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 4px 8px;
+            border-radius: 5px;
+            font-size: 0.82rem;
+            line-height: 1.2;
+        }
+        .action-btn:hover {
+            color: var(--text);
+            border-color: var(--border-strong);
+            background: var(--surface-elevated);
+        }
+        .action-btn.danger:hover {
+            color: #f87171;
+            border-color: rgba(220, 38, 38, 0.45);
+        }
+        .action-btn.success:hover {
+            color: #34d399;
+            border-color: rgba(16, 185, 129, 0.45);
+        }
+        .detail-kv {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.84rem;
+            gap: 12px;
+        }
+        .detail-kv:last-child {
+            border-bottom: none;
+        }
+        .gate-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+        .gate-item:last-child {
+            margin-bottom: 0;
+        }
+        .auth-error {
+            display: none;
+            background: rgba(220, 38, 38, 0.08);
+            border: 1px solid rgba(220, 38, 38, 0.4);
+            color: #fca5a5;
+            padding: 9px 12px;
+            border-radius: 6px;
+            font-size: 0.82rem;
+            margin-bottom: 14px;
+        }
+        .toast-wrap {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 1090;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toast-item {
+            background: var(--surface-elevated);
+            border: 1px solid var(--border-strong);
+            border-left: 3px solid #10b981;
+            color: var(--text);
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-size: 0.84rem;
+            min-width: 240px;
+            max-width: 360px;
+        }
+        .toast-item.error {
+            border-left-color: #dc2626;
+        }
+        .password-field {
+            position: relative;
+        }
+        .password-field input {
+            padding-right: 40px;
+        }
+        .toggle-password-btn {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 4px 6px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .toggle-password-btn:hover {
+            color: var(--text);
+        }
     </style>
 </head>
 <body>
 
-    <div id="login-area" class="container">
-        <div class="login-box p-5 text-center shadow-lg">
-            <i class="bi bi-lightning-charge-fill fs-1 text-primary-custom"></i>
-            <h3 class="fw-bold mt-3 mb-4 text-white">MAINFRAME</h3>
-            <input type="email" id="master-email" class="form-control mb-3 py-2" placeholder="E-mail Master">
-            <input type="password" id="master-pass" class="form-control mb-4 py-2" placeholder="Senha de Acesso">
-            <button onclick="logarMaster()" class="btn btn-custom w-100 py-2">AUTENTICAR</button>
+    <div id="toast-container" class="toast-wrap"></div>
+
+    <!-- Login -->
+    <div id="login-area" class="login-wrap">
+        <div class="login-box p-4">
+            <div class="mb-4">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <i class="bi bi-hdd-stack text-secondary"></i>
+                    <h1 class="h6 fw-bold text-white mb-0">GateOS · Cortex Master</h1>
+                </div>
+                <p class="small mb-0" style="color: var(--text-muted);">Console administrativo de instalações</p>
+            </div>
+
+            <div id="master-auth-error" class="auth-error"></div>
+
+            <form onsubmit="logarMaster(event)">
+                <div class="mb-3">
+                    <label class="form-label small" style="color: var(--text-muted);">E-mail administrativo</label>
+                    <input type="email" id="master-email" class="form-control" placeholder="admin@dominio.com" autocomplete="username" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label small" style="color: var(--text-muted);">Senha</label>
+                    <div class="password-field">
+                        <input type="password" id="master-pass" class="form-control" placeholder="••••••••" autocomplete="current-password" required>
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <button type="submit" id="btn-master-login" class="btn btn-light fw-semibold w-100 btn-sm py-2">Entrar</button>
+            </form>
+
+            <div class="mt-3 pt-3 text-center" style="border-top: 1px solid var(--border);">
+                <a href="/home.html" class="small text-decoration-none" style="color: var(--text-muted);">
+                    Voltar ao site principal
+                </a>
+            </div>
         </div>
     </div>
 
+    <!-- Console Principal -->
     <div id="dashboard-area" style="display: none;">
-        
-        <nav class="navbar navbar-custom px-4 py-3 sticky-top">
-            <div class="container-fluid">
-                <span class="navbar-brand fw-bold text-white mb-0 h1 d-flex align-items-center">
-                    <i class="bi bi-cpu text-primary-custom me-2"></i> CORTEX SGBD
-                </span>
-                <button onclick="sairMaster()" class="btn btn-sm btn-outline-danger fw-bold px-3">
-                    <i class="bi bi-power me-1"></i> DESCONECTAR
-                </button>
+        <nav class="navbar navbar-custom px-3 px-md-4 py-3 sticky-top">
+            <div class="container-fluid" style="max-width: 1240px;">
+                <div class="d-flex align-items-center">
+                    <span class="fw-bold text-white fs-6 d-flex align-items-center gap-2">
+                        <i class="bi bi-hdd-stack text-secondary"></i>
+                        GateOS
+                    </span>
+                    <span class="brand-divider">/</span>
+                    <span class="small fw-medium" style="color: var(--text-muted);">Cortex Master</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span id="last-sync-label" class="small d-none d-md-inline me-2 mono" style="color: var(--text-subtle);"></span>
+                    <button type="button" onclick="carregarClientes()" class="btn btn-sm btn-outline-secondary text-light" title="Atualizar lista">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                    <button type="button" onclick="abrirModalNovoCondo()" class="btn btn-sm btn-light fw-semibold">
+                        <i class="bi bi-plus-lg me-1"></i> Novo condomínio
+                    </button>
+                    <button type="button" onclick="sairMaster()" class="btn btn-sm btn-outline-secondary text-light">
+                        Sair
+                    </button>
+                </div>
             </div>
         </nav>
 
-        <div class="container mt-4">
-            
+        <main class="container py-4" style="max-width: 1240px;">
+            <!-- Métricas -->
             <div class="row g-3 mb-4">
-                <div class="col-md-3">
-                    <div class="card-metric p-4 text-center">
-                        <i class="bi bi-currency-dollar fs-1 text-success mb-2 d-block"></i>
-                        <h5 class="text-secondary fw-bold" style="font-size: 0.8rem;">RECEITA (MRR)</h5>
-                        <h2 class="text-white fw-bold m-0" id="metric-mrr">R$ --,--</h2>
+                <div class="col-6 col-lg-3">
+                    <div class="card-metric p-3">
+                        <div class="metric-label mb-1">MRR estimado</div>
+                        <div class="metric-value" id="metric-mrr">R$ 0,00</div>
+                        <div class="metric-sub" id="metric-mrr-sub">0 condomínios em dia</div>
                     </div>
                 </div>
-                <div class="col-md-3">
-                    <div class="card-metric p-4 text-center">
-                        <i class="bi bi-buildings fs-1 text-primary-custom mb-2 d-block"></i>
-                        <h5 class="text-secondary fw-bold" style="font-size: 0.8rem;">CLIENTES ATIVOS</h5>
-                        <h2 class="text-white fw-bold m-0" id="metric-clientes">--</h2>
+                <div class="col-6 col-lg-3">
+                    <div class="card-metric p-3">
+                        <div class="metric-label mb-1">Instalações</div>
+                        <div class="metric-value" id="metric-clientes">0</div>
+                        <div class="metric-sub" id="metric-clientes-sub">0 em trial</div>
                     </div>
                 </div>
-                <div class="col-md-3">
-                    <div class="card-metric p-4 text-center">
-                        <i class="bi bi-router fs-1 text-info mb-2 d-block"></i>
-                        <h5 class="text-secondary fw-bold" style="font-size: 0.8rem;">PORTÕES (MQTT)</h5>
-                        <h2 class="text-white fw-bold m-0" id="metric-portoes">--</h2>
+                <div class="col-6 col-lg-3">
+                    <div class="card-metric p-3">
+                        <div class="metric-label mb-1">Portões (MQTT)</div>
+                        <div class="metric-value" id="metric-portoes">0</div>
+                        <div class="metric-sub" id="metric-portoes-sub">0 online agora</div>
                     </div>
                 </div>
-                <div class="col-md-3">
-                    <div class="card-metric p-4 text-center border-danger border-opacity-50">
-                        <i class="bi bi-exclamation-triangle fs-1 text-danger mb-2 d-block"></i>
-                        <h5 class="text-secondary fw-bold" style="font-size: 0.8rem;">INADIMPLENTES</h5>
-                        <h2 class="text-white fw-bold m-0" id="metric-inadimplentes">--</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card bg-transparent border-0">
-                <div class="card-body p-0">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h5 class="fw-bold text-white m-0">Gerenciamento de Instalações</h5>
-                        <button class="btn btn-sm btn-outline-secondary" onclick="carregarClientes()">
-                            <i class="bi bi-arrow-clockwise"></i> Atualizar Dados
-                        </button>
-                    </div>
-                    
-                    <div class="table-responsive bg-dark rounded-3 border border-secondary border-opacity-50">
-                        <table class="table table-custom table-hover align-middle m-0">
-                            <thead class="table-dark">
-                                <tr>
-                                    <th class="py-3 px-4">Condomínio/Empresa</th>
-                                    <th class="py-3">Síndico</th>
-                                    <th class="py-3 text-center">Unidades</th>
-                                    <th class="py-3">Status Fatura</th>
-                                    <th class="py-3 text-end px-4">Ações</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tabela-clientes">
-                                <tr>
-                                    <td colspan="5" class="text-center py-4 text-secondary">
-                                        <div class="spinner-border spinner-border-sm me-2" role="status"></div> Carregando dados do banco...
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <div class="col-6 col-lg-3">
+                    <div class="card-metric p-3">
+                        <div class="metric-label mb-1">Atenção financeira</div>
+                        <div class="metric-value" id="metric-inadimplentes">0</div>
+                        <div class="metric-sub" id="metric-inadimplentes-sub">pendentes ou suspensos</div>
                     </div>
                 </div>
             </div>
 
+            <!-- Barra de filtros e busca -->
+            <div class="toolbar-surface d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="filter-pills" id="status-filter-pills">
+                    <button type="button" class="filter-pill active" data-status="ALL">Todos</button>
+                    <button type="button" class="filter-pill" data-status="EM_DIA">Em dia</button>
+                    <button type="button" class="filter-pill" data-status="TRIAL">Trial</button>
+                    <button type="button" class="filter-pill" data-status="PENDENTE">Pendentes</button>
+                    <button type="button" class="filter-pill" data-status="SUSPENSO">Suspensos</button>
+                </div>
+
+                <div class="search-input-wrap">
+                    <i class="bi bi-search"></i>
+                    <input type="text" id="search-condos" class="form-control form-control-sm" placeholder="Buscar por nome, CNPJ ou síndico...">
+                </div>
+            </div>
+
+            <!-- Tabela -->
+            <div class="table-responsive table-container">
+                <table class="table table-custom table-hover align-middle m-0">
+                    <thead>
+                        <tr>
+                            <th class="py-3 px-3">Condomínio</th>
+                            <th class="py-3">Síndico</th>
+                            <th class="py-3 text-center">Unidades</th>
+                            <th class="py-3 text-center">Portões</th>
+                            <th class="py-3">Status</th>
+                            <th class="py-3 text-end px-3">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabela-clientes">
+                        <tr>
+                            <td colspan="6" class="text-center py-5" style="color: var(--text-muted);">Carregando instalações...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Novo Condomínio -->
+    <div class="modal fade" id="modalNovoCondo" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fs-6 fw-semibold">Provisionar condomínio</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form onsubmit="criarCondominio(event)">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">Nome do condomínio</label>
+                            <input type="text" id="novo-nome" class="form-control" placeholder="Ex: Residencial Horizonte" required>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-7">
+                                <label class="form-label small" style="color: var(--text-muted);">CNPJ</label>
+                                <input type="text" id="novo-cnpj" class="form-control mono" placeholder="Somente números" required>
+                            </div>
+                            <div class="col-5">
+                                <label class="form-label small" style="color: var(--text-muted);">Unidades</label>
+                                <input type="number" id="novo-qtd" class="form-control tnum" min="1" placeholder="Ex: 24" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">Nome do síndico</label>
+                            <input type="text" id="novo-sindico-nome" class="form-control" placeholder="Nome completo">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">E-mail do síndico</label>
+                            <input type="email" id="novo-sindico-email" class="form-control" placeholder="sindico@condominio.com" required>
+                        </div>
+                        <div class="mb-1">
+                            <label class="form-label small" style="color: var(--text-muted);">Senha provisória</label>
+                            <div class="password-field">
+                                <input type="password" id="novo-sindico-senha" class="form-control" minlength="6" placeholder="Mínimo 6 caracteres" required>
+                                <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" id="btn-criar-condo" class="btn btn-sm btn-light fw-semibold">Provisionar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Editar Condomínio -->
+    <div class="modal fade" id="modalEditarCondo" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fs-6 fw-semibold">Editar instalação</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form onsubmit="salvarEdicaoCondo(event)">
+                    <div class="modal-body">
+                        <input type="hidden" id="edit-condo-id">
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">Nome do condomínio</label>
+                            <input type="text" id="edit-condo-nome" class="form-control" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">Quantidade de unidades</label>
+                            <input type="number" id="edit-condo-qtd" class="form-control tnum" min="1" required>
+                        </div>
+                        <div class="mb-1">
+                            <label class="form-label small" style="color: var(--text-muted);">Status da assinatura</label>
+                            <select id="edit-condo-status" class="form-select">
+                                <option value="TRIAL">TRIAL</option>
+                                <option value="EM_DIA">EM_DIA</option>
+                                <option value="PENDENTE">PENDENTE</option>
+                                <option value="SUSPENSO">SUSPENSO</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" id="btn-salvar-edicao" class="btn btn-sm btn-light fw-semibold">Salvar alterações</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Detalhes da Instalação -->
+    <div class="modal fade" id="modalDetalhesCondo" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fs-6 fw-semibold" id="detail-condo-title">Detalhes</h5>
+                        <div class="small mono" style="color: var(--text-muted);" id="detail-condo-cnpj"></div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="p-3 rounded-2 mb-3" style="background: var(--bg); border: 1px solid var(--border);">
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Status</span><span id="detail-status"></span></div>
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Mensalidade estimada</span><span id="detail-mrr" class="mono"></span></div>
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Unidades / Usuários</span><span id="detail-units" class="tnum"></span></div>
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Asaas Customer ID</span><span id="detail-asaas" class="mono"></span></div>
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Fim do Trial</span><span id="detail-trial" class="tnum"></span></div>
+                        <div class="detail-kv"><span style="color: var(--text-muted);">Criado em</span><span id="detail-created" class="tnum"></span></div>
+                    </div>
+
+                    <div class="small fw-semibold mb-2" style="color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+                        Portões vinculados
+                    </div>
+                    <div id="detail-devices-list"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Fechar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Confirmação de Suspensão/Reativação -->
+    <div class="modal fade" id="modalConfirmarStatus" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fs-6 fw-semibold" id="confirm-status-title">Confirmar ação</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body small" id="confirm-status-msg" style="color: var(--text-muted);"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" id="btn-confirm-status" class="btn btn-sm btn-light fw-semibold">Confirmar</button>
+                </div>
+            </div>
         </div>
     </div>
 

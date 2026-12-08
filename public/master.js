@@ -1,19 +1,79 @@
 // ==========================================
-// CORTEX TECHNOLOGIA - SGBD MASTER SCRIPT
+// CORTEX TECHNOLOGIA - CONSOLE MASTER
 // ==========================================
 
-// Proteção contra XSS
+const VALOR_POR_UNIDADE = 10.00;
+let masterToken = localStorage.getItem('cortex_master_token') || '';
+let condosCache = [];
+let activeStatusFilter = 'ALL';
+let searchTerm = '';
+let pendingStatusAction = null;
+
 function escapeHTML(str) {
-    if (!str) return '';
+    if (str === null || str === undefined) return '';
     const div = document.createElement('div');
-    div.textContent = str;
+    div.textContent = String(str);
     return div.innerHTML;
 }
 
-let masterToken = localStorage.getItem('cortex_master_token') || '';
+function showToast(msg, type = 'success') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const item = document.createElement('div');
+    item.className = `toast-item ${type === 'error' ? 'error' : ''}`;
+    item.textContent = msg;
+    container.appendChild(item);
+    setTimeout(() => item.remove(), 3500);
+}
 
-// Valida a sessão ao carregar a página
+function formatCnpj(cnpj) {
+    if (!cnpj) return 'CNPJ não informado';
+    const digits = String(cnpj).replace(/\D/g, '');
+    if (digits.length !== 14) return cnpj;
+    return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+}
+
+function formatDateBr(dateVal) {
+    if (!dateVal) return '--';
+    return new Date(dateVal).toLocaleDateString('pt-BR');
+}
+
+function isDeviceOnline(statusUltimo) {
+    return typeof statusUltimo === 'string' && statusUltimo.toUpperCase().includes('ONLINE');
+}
+
+function getStatusDotColor(status) {
+    if (status === 'EM_DIA') return '#10b981';
+    if (status === 'TRIAL') return '#d97706';
+    return '#dc2626';
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    const searchInput = document.getElementById('search-condos');
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            searchTerm = e.target.value.trim().toLowerCase();
+            renderizarTabela();
+        });
+    }
+
+    const pillsContainer = document.getElementById('status-filter-pills');
+    if (pillsContainer) {
+        pillsContainer.querySelectorAll('.filter-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                pillsContainer.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                activeStatusFilter = btn.dataset.status || 'ALL';
+                renderizarTabela();
+            });
+        });
+    }
+
+    const confirmBtn = document.getElementById('btn-confirm-status');
+    if (confirmBtn) {
+        confirmBtn.addEventListener('click', executarAlternarSuspensao);
+    }
+
     if (masterToken) {
         document.getElementById('login-area').style.display = 'none';
         document.getElementById('dashboard-area').style.display = 'block';
@@ -21,9 +81,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-async function logarMaster() {
-    const email = document.getElementById('master-email').value;
+async function logarMaster(e) {
+    if (e) e.preventDefault();
+    const email = document.getElementById('master-email').value.trim();
     const password = document.getElementById('master-pass').value;
+    const errorBox = document.getElementById('master-auth-error');
+    const btn = document.getElementById('btn-master-login');
+
+    errorBox.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Autenticando...';
 
     try {
         const res = await fetch('/auth/super-login', {
@@ -41,111 +108,442 @@ async function logarMaster() {
             document.getElementById('dashboard-area').style.display = 'block';
             carregarClientes();
         } else {
-            alert(data.error || 'Acesso Negado. Credenciais inválidas.');
+            errorBox.textContent = data.error || 'Credenciais inválidas.';
+            errorBox.style.display = 'block';
         }
     } catch (err) {
-        alert('Erro de conexão com o servidor Cortex.');
+        errorBox.textContent = 'Erro de conexão com o servidor.';
+        errorBox.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Entrar';
     }
 }
 
 function sairMaster() {
     localStorage.removeItem('cortex_master_token');
     masterToken = '';
-    document.getElementById('login-area').style.display = 'block';
+    document.getElementById('login-area').style.display = 'grid';
     document.getElementById('dashboard-area').style.display = 'none';
 }
 
 async function carregarClientes() {
     const tbody = document.getElementById('tabela-clientes');
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-secondary"><div class="spinner-border spinner-border-sm me-2" role="status"></div> Atualizando telemetria...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-5" style="color: var(--text-muted);">Atualizando dados...</td></tr>';
 
     try {
         const res = await fetch('/cortex-api/condominios', {
             headers: { 'Authorization': `Bearer ${masterToken}` }
         });
 
-        if (!res.ok) {
-            if (res.status === 401) sairMaster(); // Token expirado
-            throw new Error('Falha ao buscar dados');
-        }
-
-        const data = await res.json();
-        tbody.innerHTML = '';
-
-        // Variaveis de Telemetria para os Cards
-        let mrrEstimado = 0;
-        let totalPortoes = 0;
-        let clientesInadimplentes = 0;
-        const clientesAtivos = data.length;
-
-        if (clientesAtivos === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-secondary">Nenhuma instalação localizada no banco de dados.</td></tr>';
-            atualizarCards(0, 0, 0, 0);
+        if (res.status === 401 || res.status === 403) {
+            sairMaster();
             return;
         }
+        if (!res.ok) throw new Error('Falha ao buscar dados');
 
-        data.forEach(condo => {
-            // 1. Lógica de Contagem para os Cards
-            const qtdPortoes = condo.devices ? condo.devices.length : 0;
-            totalPortoes += qtdPortoes;
+        condosCache = await res.json();
+        atualizarMetricas();
+        renderizarTabela();
 
-            let statusVisual = condo.statusPagamento || 'PENDENTE';
-            let badgeClass = 'bg-secondary'; 
-
-            if (statusVisual === 'EM_DIA') {
-                badgeClass = 'bg-success';
-                // Simulando um ticket médio hipotético. Podemos integrar com o Asaas futuramente.
-                mrrEstimado += 150.00; 
-            } else if (statusVisual === 'TRIAL') {
-                badgeClass = 'bg-warning text-dark';
-            } else {
-                badgeClass = 'bg-danger';
-                clientesInadimplentes++;
-            }
-
-            // 2. Tratamento de Dados (Prevenindo erros se não houver usuário)
-            const nomeSindicoStr = condo.Users && condo.Users.length > 0 && condo.Users[0].nome
-                ? condo.Users[0].nome
-                : 'Pendente';
-
-            const emailSindicoStr = condo.Users && condo.Users.length > 0
-                ? condo.Users[0].email
-                : '<span class="text-danger small fw-bold">Sem Síndico Vinculado</span>';
-
-            // 3. Renderização da Linha (Bootstrap 5)
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td class="fw-bold text-white py-3 px-4">
-                    ${escapeHTML(condo.nome)}<br>
-                    <small class="text-secondary fw-normal">CNPJ: ${escapeHTML(condo.cnpj || 'Não informado')}</small>
-                </td>
-                <td class="py-3">
-                    ${escapeHTML(nomeSindicoStr)}<br>
-                    <small class="text-secondary">${emailSindicoStr}</small>
-                </td>
-                <td class="py-3 text-center fw-bold text-light">${condo.qtdUnidades || '--'}</td>
-                <td class="py-3"><span class="badge ${badgeClass} px-2 py-1">${statusVisual}</span></td>
-                <td class="py-3 text-end px-4">
-                    <button class="btn btn-sm btn-outline-primary me-1" onclick="alert('Edição de planos em desenvolvimento!')" title="Editar Instalação"><i class="bi bi-pencil"></i></button>
-                    <button class="btn btn-sm btn-outline-danger" onclick="alert('Integração de Suspensão com Asaas pendente!')" title="Suspender Acesso"><i class="bi bi-pause-circle"></i></button>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
-
-        // 4. Dispara a atualização visual dos Cards
-        atualizarCards(mrrEstimado, clientesAtivos, totalPortoes, clientesInadimplentes);
-
+        const syncLabel = document.getElementById('last-sync-label');
+        if (syncLabel) {
+            syncLabel.textContent = `Atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
+        }
     } catch (err) {
-        console.error("Erro na telemetria:", err);
-        document.getElementById('tabela-clientes').innerHTML = '<tr><td colspan="5" class="text-danger fw-bold text-center py-4">Erro Crítico: Falha na comunicação com os servidores PostgreSQL.</td></tr>';
+        console.error('Erro na telemetria:', err);
+        tbody.innerHTML = '<tr><td colspan="6" class="text-danger text-center py-5">Falha na comunicação com o servidor.</td></tr>';
     }
 }
 
-// Função auxiliar para injetar os números no HTML
-function atualizarCards(mrr, clientes, portoes, inadimplentes) {
-    document.getElementById('metric-mrr').innerText = `R$ ${mrr.toFixed(2).replace('.', ',')}`;
-    document.getElementById('metric-clientes').innerText = clientes;
-    document.getElementById('metric-portoes').innerText = portoes;
-    document.getElementById('metric-inadimplentes').innerText = inadimplentes;
+function atualizarMetricas() {
+    let mrrEstimado = 0;
+    let emDiaCount = 0;
+    let trialCount = 0;
+    let totalPortoes = 0;
+    let portoesOnline = 0;
+    let atencaoCount = 0;
+
+    condosCache.forEach(condo => {
+        const status = condo.statusPagamento || 'PENDENTE';
+        const unidades = condo.qtdUnidades || 0;
+        const devices = Array.isArray(condo.devices) ? condo.devices : [];
+        const qtdPortoes = condo._count && typeof condo._count.devices === 'number'
+            ? condo._count.devices
+            : devices.length;
+
+        totalPortoes += qtdPortoes;
+        portoesOnline += devices.filter(d => isDeviceOnline(d.statusUltimo)).length;
+
+        if (status === 'EM_DIA') {
+            emDiaCount++;
+            mrrEstimado += unidades * VALOR_POR_UNIDADE;
+        } else if (status === 'TRIAL') {
+            trialCount++;
+        } else {
+            atencaoCount++;
+        }
+    });
+
+    document.getElementById('metric-mrr').textContent = `R$ ${mrrEstimado.toFixed(2).replace('.', ',')}`;
+    document.getElementById('metric-mrr-sub').textContent = `${emDiaCount} condomínio(s) em dia`;
+
+    document.getElementById('metric-clientes').textContent = condosCache.length;
+    document.getElementById('metric-clientes-sub').textContent = `${trialCount} em período trial`;
+
+    document.getElementById('metric-portoes').textContent = totalPortoes;
+    document.getElementById('metric-portoes-sub').textContent = `${portoesOnline} online agora`;
+
+    document.getElementById('metric-inadimplentes').textContent = atencaoCount;
+    document.getElementById('metric-inadimplentes-sub').textContent = atencaoCount === 1 ? '1 requer atenção' : `${atencaoCount} requerem atenção`;
+}
+
+function renderizarTabela() {
+    const tbody = document.getElementById('tabela-clientes');
+    tbody.innerHTML = '';
+
+    const filtrados = condosCache.filter(condo => {
+        const status = condo.statusPagamento || 'PENDENTE';
+        if (activeStatusFilter !== 'ALL' && status !== activeStatusFilter) {
+            return false;
+        }
+        if (!searchTerm) return true;
+
+        const sindico = condo.Users && condo.Users.length > 0 ? condo.Users[0] : null;
+        const texto = [
+            condo.nome,
+            condo.cnpj,
+            sindico ? sindico.nome : '',
+            sindico ? sindico.email : ''
+        ].filter(Boolean).join(' ').toLowerCase();
+
+        return texto.includes(searchTerm);
+    });
+
+    if (filtrados.length === 0) {
+        const msg = condosCache.length === 0
+            ? 'Nenhuma instalação cadastrada.'
+            : 'Nenhum resultado para os filtros aplicados.';
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-5" style="color: var(--text-muted);">${msg}</td></tr>`;
+        return;
+    }
+
+    filtrados.forEach(condo => {
+        const devices = Array.isArray(condo.devices) ? condo.devices : [];
+        const qtdPortoes = condo._count && typeof condo._count.devices === 'number'
+            ? condo._count.devices
+            : devices.length;
+        const onlinePortoes = devices.filter(d => isDeviceOnline(d.statusUltimo)).length;
+
+        const statusVisual = condo.statusPagamento || 'PENDENTE';
+        const unidades = condo.qtdUnidades || 0;
+        const totalUsers = condo._count && typeof condo._count.users === 'number' ? condo._count.users : null;
+        const sindico = condo.Users && condo.Users.length > 0 ? condo.Users[0] : null;
+
+        const nomeSindicoStr = sindico && sindico.nome ? escapeHTML(sindico.nome) : 'Síndico';
+        const emailSindicoStr = sindico
+            ? escapeHTML(sindico.email)
+            : '<span class="text-danger small">Sem síndico vinculado</span>';
+
+        const trialSub = statusVisual === 'TRIAL' && condo.trialEndsAt
+            ? `<div class="mt-1" style="font-size:0.72rem; color: var(--text-subtle);">até ${formatDateBr(condo.trialEndsAt)}</div>`
+            : '';
+
+        const portoesCell = qtdPortoes > 0
+            ? `<span class="mono small">${onlinePortoes}/${qtdPortoes}</span><div style="font-size:0.7rem; color: var(--text-subtle);">online</div>`
+            : '<span class="mono small" style="color: var(--text-subtle);">0</span>';
+
+        const unidadesCell = totalUsers !== null
+            ? `<span class="tnum fw-medium">${unidades || '--'}</span><div style="font-size:0.7rem; color: var(--text-subtle);">${totalUsers} usuário(s)</div>`
+            : `<span class="tnum fw-medium">${unidades || '--'}</span>`;
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td class="py-3 px-3">
+                <div class="fw-semibold text-white">${escapeHTML(condo.nome)}</div>
+                <div class="small mono" style="color: var(--text-muted);">${escapeHTML(formatCnpj(condo.cnpj))}</div>
+            </td>
+            <td class="py-3">
+                <div class="small text-light">${nomeSindicoStr}</div>
+                <div class="small" style="color: var(--text-muted);">${emailSindicoStr}</div>
+            </td>
+            <td class="py-3 text-center">${unidadesCell}</td>
+            <td class="py-3 text-center">${portoesCell}</td>
+            <td class="py-3">
+                <span class="status-pill">
+                    <span class="status-dot" style="background:${getStatusDotColor(statusVisual)};"></span>
+                    ${escapeHTML(statusVisual)}
+                </span>
+                ${trialSub}
+            </td>
+            <td class="py-3 text-end px-3"></td>
+        `;
+
+        const actionsTd = tr.lastElementChild;
+        const btnGroup = document.createElement('div');
+        btnGroup.className = 'd-inline-flex gap-1';
+
+        const detailBtn = document.createElement('button');
+        detailBtn.type = 'button';
+        detailBtn.className = 'action-btn';
+        detailBtn.title = 'Ver detalhes e portões';
+        detailBtn.innerHTML = '<i class="bi bi-eye"></i>';
+        detailBtn.addEventListener('click', () => abrirModalDetalhes(condo.id));
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'action-btn';
+        editBtn.title = 'Editar instalação';
+        editBtn.innerHTML = '<i class="bi bi-pencil"></i>';
+        editBtn.addEventListener('click', () => abrirModalEditar(condo.id));
+
+        const isSuspenso = statusVisual === 'SUSPENSO';
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = `action-btn ${isSuspenso ? 'success' : 'danger'}`;
+        toggleBtn.title = isSuspenso ? 'Reativar acesso' : 'Suspender acesso';
+        toggleBtn.innerHTML = isSuspenso
+            ? '<i class="bi bi-play-circle"></i>'
+            : '<i class="bi bi-pause-circle"></i>';
+        toggleBtn.addEventListener('click', () => solicitarAlternarSuspensao(condo));
+
+        btnGroup.appendChild(detailBtn);
+        btnGroup.appendChild(editBtn);
+        btnGroup.appendChild(toggleBtn);
+        actionsTd.appendChild(btnGroup);
+
+        tbody.appendChild(tr);
+    });
+}
+
+function togglePasswordVisibility(btn) {
+    const field = btn.closest('.password-field');
+    const input = field ? field.querySelector('input') : null;
+    if (!input) return;
+
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+
+    const icon = btn.querySelector('i');
+    if (icon) {
+        icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    }
+}
+
+function resetPasswordField(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.type = 'password';
+    const field = input.closest('.password-field');
+    const btn = field ? field.querySelector('.toggle-password-btn') : null;
+    if (btn) {
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', 'Mostrar senha');
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = 'bi bi-eye';
+    }
+}
+
+function abrirModalNovoCondo() {
+    document.getElementById('novo-nome').value = '';
+    document.getElementById('novo-cnpj').value = '';
+    document.getElementById('novo-qtd').value = '';
+    document.getElementById('novo-sindico-nome').value = '';
+    document.getElementById('novo-sindico-email').value = '';
+    document.getElementById('novo-sindico-senha').value = '';
+    resetPasswordField('novo-sindico-senha');
+    new bootstrap.Modal(document.getElementById('modalNovoCondo')).show();
+}
+
+async function criarCondominio(e) {
+    e.preventDefault();
+    const btn = document.getElementById('btn-criar-condo');
+    btn.disabled = true;
+    btn.textContent = 'Provisionando...';
+
+    const payload = {
+        nome: document.getElementById('novo-nome').value.trim(),
+        cnpj: document.getElementById('novo-cnpj').value.replace(/\D/g, ''),
+        qtdUnidades: document.getElementById('novo-qtd').value,
+        nomeSindico: document.getElementById('novo-sindico-nome').value.trim(),
+        emailSindico: document.getElementById('novo-sindico-email').value.trim(),
+        senhaProvisoria: document.getElementById('novo-sindico-senha').value
+    };
+
+    try {
+        const res = await fetch('/cortex-api/condominios', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${masterToken}`
+            },
+            body: JSON.stringify(payload)
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+
+        const data = await res.json();
+        if (res.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('modalNovoCondo')).hide();
+            showToast('Condomínio provisionado com sucesso!');
+            carregarClientes();
+        } else {
+            showToast(data.error || 'Erro ao provisionar condomínio.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de comunicação com o servidor.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Provisionar';
+    }
+}
+
+function abrirModalEditar(id) {
+    const condo = condosCache.find(c => c.id === id);
+    if (!condo) return;
+
+    document.getElementById('edit-condo-id').value = condo.id;
+    document.getElementById('edit-condo-nome').value = condo.nome;
+    document.getElementById('edit-condo-qtd').value = condo.qtdUnidades || 1;
+    document.getElementById('edit-condo-status').value = condo.statusPagamento || 'PENDENTE';
+    new bootstrap.Modal(document.getElementById('modalEditarCondo')).show();
+}
+
+async function salvarEdicaoCondo(e) {
+    e.preventDefault();
+    const id = document.getElementById('edit-condo-id').value;
+    const btn = document.getElementById('btn-salvar-edicao');
+    btn.disabled = true;
+
+    const payload = {
+        nome: document.getElementById('edit-condo-nome').value.trim(),
+        qtdUnidades: parseInt(document.getElementById('edit-condo-qtd').value, 10),
+        statusPagamento: document.getElementById('edit-condo-status').value
+    };
+
+    try {
+        const res = await fetch(`/cortex-api/condominios/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${masterToken}`
+            },
+            body: JSON.stringify(payload)
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+
+        const data = await res.json();
+        if (res.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('modalEditarCondo')).hide();
+            showToast('Instalação atualizada!');
+            carregarClientes();
+        } else {
+            showToast(data.error || 'Erro ao salvar alterações.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de comunicação.', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function abrirModalDetalhes(id) {
+    const condo = condosCache.find(c => c.id === id);
+    if (!condo) return;
+
+    const status = condo.statusPagamento || 'PENDENTE';
+    const unidades = condo.qtdUnidades || 0;
+    const totalUsers = condo._count && typeof condo._count.users === 'number' ? condo._count.users : '--';
+
+    document.getElementById('detail-condo-title').textContent = condo.nome;
+    document.getElementById('detail-condo-cnpj').textContent = formatCnpj(condo.cnpj);
+    document.getElementById('detail-status').innerHTML = `<span class="status-pill"><span class="status-dot" style="background:${getStatusDotColor(status)};"></span>${escapeHTML(status)}</span>`;
+    document.getElementById('detail-mrr').textContent = `R$ ${(unidades * VALOR_POR_UNIDADE).toFixed(2).replace('.', ',')}`;
+    document.getElementById('detail-units').textContent = `${unidades} contratadas / ${totalUsers} usuário(s)`;
+    document.getElementById('detail-asaas').textContent = condo.asaasId || 'Não gerado';
+    document.getElementById('detail-trial').textContent = formatDateBr(condo.trialEndsAt);
+    document.getElementById('detail-created').textContent = formatDateBr(condo.createdAt);
+
+    const listEl = document.getElementById('detail-devices-list');
+    listEl.innerHTML = '';
+    const devices = Array.isArray(condo.devices) ? condo.devices : [];
+
+    if (devices.length === 0) {
+        listEl.innerHTML = '<div class="small" style="color: var(--text-subtle);">Nenhum portão vinculado a este condomínio.</div>';
+    } else {
+        devices.forEach(dev => {
+            const online = isDeviceOnline(dev.statusUltimo);
+            const item = document.createElement('div');
+            item.className = 'gate-item';
+
+            const left = document.createElement('div');
+            left.className = 'mono small text-white';
+            left.textContent = dev.serialNumber;
+
+            const right = document.createElement('span');
+            right.className = 'status-pill';
+            right.innerHTML = `<span class="status-dot" style="background:${online ? '#10b981' : '#dc2626'};"></span>${escapeHTML(dev.statusUltimo || 'OFFLINE')}`;
+
+            item.appendChild(left);
+            item.appendChild(right);
+            listEl.appendChild(item);
+        });
+    }
+
+    new bootstrap.Modal(document.getElementById('modalDetalhesCondo')).show();
+}
+
+function solicitarAlternarSuspensao(condo) {
+    const estavaSuspenso = (condo.statusPagamento || 'PENDENTE') === 'SUSPENSO';
+    pendingStatusAction = {
+        id: condo.id,
+        novoStatus: estavaSuspenso ? 'PENDENTE' : 'SUSPENSO'
+    };
+
+    document.getElementById('confirm-status-title').textContent = estavaSuspenso ? 'Reativar acesso' : 'Suspender acesso';
+    document.getElementById('confirm-status-msg').textContent = estavaSuspenso
+        ? `Reativar "${condo.nome}" para o status PENDENTE?`
+        : `Suspender "${condo.nome}"? Moradores e síndico ficarão impedidos de acionar os portões.`;
+
+    const btn = document.getElementById('btn-confirm-status');
+    btn.className = estavaSuspenso ? 'btn btn-sm btn-success fw-semibold' : 'btn btn-sm btn-danger fw-semibold';
+    btn.textContent = estavaSuspenso ? 'Reativar' : 'Suspender';
+
+    new bootstrap.Modal(document.getElementById('modalConfirmarStatus')).show();
+}
+
+async function executarAlternarSuspensao() {
+    if (!pendingStatusAction) return;
+    const { id, novoStatus } = pendingStatusAction;
+    const btn = document.getElementById('btn-confirm-status');
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`/cortex-api/condominios/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${masterToken}`
+            },
+            body: JSON.stringify({ statusPagamento: novoStatus })
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+
+        const modalInst = bootstrap.Modal.getInstance(document.getElementById('modalConfirmarStatus'));
+        if (modalInst) modalInst.hide();
+
+        if (res.ok) {
+            showToast(novoStatus === 'SUSPENSO' ? 'Acesso suspenso.' : 'Condomínio reativado.');
+            carregarClientes();
+        } else {
+            const data = await res.json().catch(() => ({}));
+            showToast(data.error || 'Erro ao atualizar status.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de comunicação.', 'error');
+    } finally {
+        btn.disabled = false;
+        pendingStatusAction = null;
+    }
 }

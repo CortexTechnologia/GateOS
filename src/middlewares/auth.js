@@ -2,26 +2,56 @@ const jwt = require('jsonwebtoken');
 require('dotenv').config();
 const prisma = require('../config/prisma');
 
-const SECRET_KEY = process.env.JWT_SECRET || 'gateos_super_secret_key_prod';
+const DEV_FALLBACK_SECRET = 'gateos_dev_only_secret_change_in_prod';
 
-const authenticate = (req, res, next) => {
-    const token = req.headers['authorization']?.split(' ')[1];
-    if (!token) return res.sendStatus(401);
-    
-    jwt.verify(token, SECRET_KEY, (err, decoded) => {
-        if (err) return res.sendStatus(403);
-        req.user = decoded;
+function getJwtSecret() {
+    if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
+        return process.env.JWT_SECRET;
+    }
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('FATAL: JWT_SECRET não definido ou muito curto em produção.');
+    }
+    return process.env.JWT_SECRET || DEV_FALLBACK_SECRET;
+}
+
+const authenticate = async (req, res, next) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    if (!token) return res.status(401).json({ error: 'Token de autenticação ausente.' });
+
+    try {
+        const decoded = jwt.verify(token, getJwtSecret());
+
+        if (decoded.role === 'superadmin' && decoded.id === 'cortex-master') {
+            req.user = decoded;
+            return next();
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: decoded.id },
+            select: { id: true, email: true, role: true, condominioId: true }
+        });
+
+        if (!user) {
+            return res.status(401).json({ error: 'Sessão inválida ou usuário removido.' });
+        }
+
+        req.user = user;
         next();
-    });
+    } catch (err) {
+        return res.status(401).json({ error: 'Sessão expirada ou token inválido.' });
+    }
 };
 
 const isAdmin = (req, res, next) => {
-    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Apenas síndicos podem fazer isso.' });
+    if (!req.user || req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Apenas síndicos podem fazer isso.' });
+    }
     next();
 };
 
 const isSuperAdmin = (req, res, next) => {
-    if (req.user.role !== 'superadmin') {
+    if (!req.user || req.user.role !== 'superadmin') {
         return res.status(403).json({ error: 'Acesso negado. Nível de permissão insuficiente.' });
     }
     next();
@@ -29,8 +59,12 @@ const isSuperAdmin = (req, res, next) => {
 
 const checkSubscription = async (req, res, next) => {
     try {
+        if (!req.user.condominioId) {
+            return res.status(403).json({ error: 'Usuário não vinculado a um condomínio.' });
+        }
+
         const condo = await prisma.condominio.findUnique({ where: { id: req.user.condominioId } });
-        if (!condo) return res.status(403).json({ error: 'Condomínio inválido' });
+        if (!condo) return res.status(403).json({ error: 'Condomínio inválido.' });
 
         if (condo.statusPagamento === 'EM_DIA') {
             return next();
@@ -38,13 +72,17 @@ const checkSubscription = async (req, res, next) => {
 
         if (condo.statusPagamento === 'TRIAL') {
             if (condo.trialEndsAt && new Date() > new Date(condo.trialEndsAt)) {
-                await prisma.condominio.update({ 
-                    where: { id: condo.id }, 
-                    data: { statusPagamento: 'PENDENTE' } 
+                await prisma.condominio.update({
+                    where: { id: condo.id },
+                    data: { statusPagamento: 'PENDENTE' }
                 });
                 return res.status(402).json({ error: 'Período de teste encerrado. Fatura pendente.' });
             }
             return next();
+        }
+
+        if (condo.statusPagamento === 'SUSPENSO') {
+            return res.status(402).json({ error: 'Acesso suspenso pela administração.' });
         }
 
         return res.status(402).json({ error: 'Acesso bloqueado. Assinatura pendente.' });
@@ -53,4 +91,4 @@ const checkSubscription = async (req, res, next) => {
     }
 };
 
-module.exports = { authenticate, isAdmin, isSuperAdmin, SECRET_KEY, checkSubscription };
+module.exports = { authenticate, isAdmin, isSuperAdmin, getJwtSecret, checkSubscription };

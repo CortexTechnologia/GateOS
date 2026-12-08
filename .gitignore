@@ -3,5 +3,6 @@ node_modules/
 database.sqlite
 ControlePortaoTeste/
 ControlePortaoProducao
+ControlePortao/secrets.h
 /src/generated/prisma
 pgdata

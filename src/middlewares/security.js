@@ -1,6 +1,9 @@
-const helmet = require('helmet'); 
+const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const xss = require('xss'); 
+const xss = require('xss');
+
+const SENSITIVE_KEYS = new Set(['password', 'newPassword', 'novaSenha', 'senhaProvisoria', 'securityCode', 'token']);
+const MAX_SANITIZE_DEPTH = 10;
 
 const applyHelmet = helmet({
     contentSecurityPolicy: false,
@@ -9,26 +12,76 @@ const applyHelmet = helmet({
 });
 
 const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, 
-    max: 100, 
-    message: { error: "Muitas tentativas. Tente novamente em 15 minutos." }
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas requisições. Tente novamente em alguns minutos.' }
 });
 
-const sanitizeInput = (req, res, next) => {
-    if (req.body) {
-        for (let key in req.body) {
-            if (typeof req.body[key] === 'string') {
-                req.body[key] = xss(req.body[key]);
-            }
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas tentativas de autenticação. Tente novamente em 15 minutos.' }
+});
+
+// Limite rígido para evitar spam de e-mails e estouro da cota mensal do Resend
+const emailLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hora
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas solicitações de recuperação de senha. Aguarde 1 hora.' }
+});
+
+// Limite por usuário autenticado para acionamento do portão via MQTT
+const gateActionLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minuto
+    max: 20,
+    keyGenerator: (req) => (req.user && req.user.id ? `user:${req.user.id}` : req.ip),
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitos acionamentos seguidos. Aguarde alguns segundos.' }
+});
+
+const paymentLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas requisições de pagamento. Tente mais tarde.' }
+});
+
+function sanitizeValue(value, key, depth = 0) {
+    if (SENSITIVE_KEYS.has(key)) return value;
+    if (depth > MAX_SANITIZE_DEPTH) return value;
+    if (typeof value === 'string') return xss(value);
+    if (Array.isArray(value)) return value.slice(0, 200).map(item => sanitizeValue(item, '', depth + 1));
+    if (value && typeof value === 'object') {
+        const sanitized = {};
+        for (const k of Object.keys(value)) {
+            sanitized[k] = sanitizeValue(value[k], k, depth + 1);
         }
+        return sanitized;
+    }
+    return value;
+}
+
+const sanitizeInput = (req, res, next) => {
+    if (req.body && typeof req.body === 'object') {
+        req.body = sanitizeValue(req.body, '', 0);
     }
     next();
 };
 
-const paymentLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000, // 1 Hora
-    max: 10, // Máximo de 10 tentativas de gerar fatura por hora por IP
-    message: { error: "Muitas requisições de pagamento. Tente mais tarde." }
-});
-
-module.exports = { applyHelmet, limiter, sanitizeInput, paymentLimiter };
+module.exports = {
+    applyHelmet,
+    limiter,
+    authLimiter,
+    emailLimiter,
+    gateActionLimiter,
+    paymentLimiter,
+    sanitizeInput
+};

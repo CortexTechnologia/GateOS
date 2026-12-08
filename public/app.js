@@ -1,45 +1,55 @@
 /* ARQUIVO: app.js */
 const API_URL = '';
 let currentMode = 'login';
-let registerType = 'entrar_condominio';
 let token = localStorage.getItem('gateos_token');
+let pendingResetToken = '';
 let userData = {};
+let countdownInterval;
+let devicesRefreshInterval;
 
 function escapeHTML(str) {
-    if (!str) return '';
+    if (str === null || str === undefined) return '';
     const div = document.createElement('div');
-    div.textContent = str;
+    div.textContent = String(str);
     return div.innerHTML;
 }
 
+function handleUnauthorized() {
+    localStorage.clear();
+    token = null;
+    clearInterval(devicesRefreshInterval);
+    clearInterval(countdownInterval);
+    mostrarAuth();
+    showToast('Sessão expirada. Faça login novamente.', 'error');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
-    // ==========================================
-    // NOVA LÓGICA DE UX: Captura de Retorno do Pagamento
-    // ==========================================
     const urlParams = new URLSearchParams(window.location.search);
 
-    if (urlParams.get('pagamento') === 'sucesso') {
-        showToast('Pagamento confirmado com sucesso!', 'success');
-
-        // Atualiza o status local para liberar as funções do painel na hora
+    const resetTokenParam = urlParams.get('resetToken');
+    if (resetTokenParam) {
+        pendingResetToken = resetTokenParam;
+        window.history.replaceState({}, document.title, window.location.pathname);
         if (token) {
-            userData.statusPagamento = 'EM_DIA';
-            localStorage.setItem('gateos_status', 'EM_DIA');
+            localStorage.clear();
+            token = null;
         }
+        mostrarAuth();
+        abrirModalResetSenha();
+        return;
+    }
 
-        // Limpa a URL (tira o ?pagamento=sucesso) para a mensagem não repetir se ele der F5
+    if (urlParams.get('pagamento') === 'sucesso') {
+        showToast('Retorno de pagamento recebido. Conferindo status...', 'success');
         window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    // ==========================================
-    // LÓGICA DE INICIALIZAÇÃO PADRÃO
-    // ==========================================
     if (token) {
         userData = {
             role: localStorage.getItem('gateos_role'),
             condoName: localStorage.getItem('gateos_condo'),
             accessCode: localStorage.getItem('gateos_code'),
-            statusPagamento: localStorage.getItem('gateos_status') // Puxando o status salvo
+            statusPagamento: localStorage.getItem('gateos_status')
         };
         mostrarApp();
     } else {
@@ -52,81 +62,46 @@ function switchTab(mode) {
 
     const tabs = document.querySelectorAll('.tab-btn');
     tabs.forEach(b => b.classList.remove('active'));
-
-    if (mode === 'login') {
-        tabs[0].classList.add('active');
-    } else {
-        tabs[1].classList.add('active');
-    }
+    tabs[mode === 'login' ? 0 : 1].classList.add('active');
 
     const regFields = document.getElementById('register-fields');
+    const forgotRow = document.getElementById('forgot-row');
     const btn = document.getElementById('btn-auth');
+    const passInput = document.getElementById('password');
 
     if (mode === 'login') {
         regFields.style.display = 'none';
-        btn.innerText = 'ACESSAR SISTEMA';
+        if (forgotRow) forgotRow.style.display = 'flex';
+        btn.innerText = 'Entrar';
+        passInput.setAttribute('autocomplete', 'current-password');
     } else {
         regFields.style.display = 'block';
-        btn.innerText = 'CADASTRAR';
-    }
-}
-
-function setType(type) {
-    registerType = type;
-
-    const btnMembro = document.getElementById('btn-membro');
-    const btnAdmin = document.getElementById('btn-admin');
-
-    if (btnMembro && btnAdmin) {
-        btnMembro.classList.toggle('active-type', type === 'entrar_condominio');
-        btnAdmin.classList.toggle('active-type', type === 'novo_condominio');
-
-        btnMembro.style.background = type === 'entrar_condominio' ? 'var(--primary)' : 'transparent';
-        btnMembro.style.color = type === 'entrar_condominio' ? 'white' : 'var(--primary)';
-
-        btnAdmin.style.background = type === 'novo_condominio' ? 'var(--primary)' : 'transparent';
-        btnAdmin.style.color = type === 'novo_condominio' ? 'white' : 'var(--primary)';
-    }
-
-    const fieldCodigo = document.getElementById('field-codigo');
-    const fieldNovo = document.getElementById('field-novo');
-
-    if (type === 'novo_condominio') {
-        if (fieldCodigo) fieldCodigo.style.display = 'none';
-        if (fieldNovo) fieldNovo.style.display = 'block';
-    } else {
-        if (fieldCodigo) fieldCodigo.style.display = 'block';
-        if (fieldNovo) fieldNovo.style.display = 'none';
+        if (forgotRow) forgotRow.style.display = 'none';
+        btn.innerText = 'Criar conta';
+        passInput.setAttribute('autocomplete', 'new-password');
     }
 }
 
 async function handleAuth(e) {
     e.preventDefault();
-    const email = document.getElementById('email').value;
+    const email = document.getElementById('email').value.trim();
     const password = document.getElementById('password').value;
 
-    // Referências da nova caixa de alerta
     const alertBox = document.getElementById('auth-alert');
     const alertText = document.getElementById('auth-alert-text');
     const alertHelp = document.getElementById('auth-alert-help');
 
-    // Oculta o alerta antes de nova tentativa
     if (alertBox) alertBox.style.display = 'none';
 
-    let body = { email, password };
+    const body = { email, password };
 
     if (currentMode === 'register') {
-        body.tipo = registerType;
-        if (registerType === 'entrar_condominio') {
-            body.codigoAcesso = document.getElementById('accessCode').value;
-            body.unitType = document.querySelector('input[name="unitType"]:checked').value;
-            body.unitNumber = document.getElementById('unitNumber').value;
-            body.unitBlock = document.getElementById('unitBlock').value;
-            if (!body.unitNumber) return showToast('Informe o número da unidade!', 'error');
-        } else {
-            const condoNameEl = document.getElementById('condoName');
-            if (condoNameEl) body.nomeCondominio = condoNameEl.value;
-        }
+        body.tipo = 'entrar_condominio';
+        body.codigoAcesso = document.getElementById('accessCode').value.trim();
+        body.unitType = document.querySelector('input[name="unitType"]:checked').value;
+        body.unitNumber = document.getElementById('unitNumber').value.trim();
+        body.unitBlock = document.getElementById('unitBlock').value.trim();
+        if (!body.unitNumber) return showToast('Informe o número da unidade.', 'error');
     }
 
     try {
@@ -141,7 +116,7 @@ async function handleAuth(e) {
 
         if (res.ok) {
             if (currentMode === 'register') {
-                showToast('Cadastro sucesso! Faça login.', 'success');
+                showToast('Conta criada com sucesso! Faça login.', 'success');
                 switchTab('login');
             } else {
                 token = data.token;
@@ -149,6 +124,7 @@ async function handleAuth(e) {
                     role: data.role,
                     condoName: data.condominioNome,
                     accessCode: data.accessCode,
+                    codeExpiresAt: data.codeExpiresAt,
                     statusPagamento: data.statusPagamento
                 };
 
@@ -156,27 +132,31 @@ async function handleAuth(e) {
                 localStorage.setItem('gateos_role', data.role);
                 localStorage.setItem('gateos_condo', data.condominioNome);
                 localStorage.setItem('gateos_status', data.statusPagamento);
-                if (data.accessCode) localStorage.setItem('gateos_code', data.accessCode);
+                if (data.accessCode) {
+                    localStorage.setItem('gateos_code', data.accessCode);
+                } else {
+                    localStorage.removeItem('gateos_code');
+                }
 
                 mostrarApp();
 
                 if (data.mustChangePassword) {
+                    const cancelBtn = document.getElementById('cancel-pass-btn');
+                    if (cancelBtn) cancelBtn.style.display = 'none';
                     document.getElementById('modal-force-pass').classList.add('active');
                 }
             }
         } else {
-            // LÓGICA DE TRATAMENTO DE ERROS VISUAIS
             if (alertBox) {
                 alertBox.style.display = 'block';
                 alertText.innerText = data.error || 'Erro na autenticação. Verifique seus dados.';
 
-                // Textos de ajuda baseados no tipo de erro
                 if (data.error && data.error.includes('Limite atingido')) {
                     alertHelp.style.display = 'block';
-                    alertHelp.innerText = "O plano contratado pelo seu condomínio não possui mais vagas para novos moradores. Solicite ao seu Síndico que acesse o painel e realize o upgrade de unidades.";
+                    alertHelp.innerText = 'O plano contratado pelo condomínio atingiu o limite de moradores. Solicite ao síndico a ampliação das unidades.';
                 } else if (data.error && data.error.includes('expirou')) {
                     alertHelp.style.display = 'block';
-                    alertHelp.innerText = "Por segurança, os convites duram apenas 15 minutos. Peça para o síndico gerar um novo código no painel de administração.";
+                    alertHelp.innerText = 'Os códigos de convite expiram em 15 minutos. Solicite um novo código ao síndico.';
                 } else {
                     alertHelp.style.display = 'none';
                 }
@@ -185,7 +165,7 @@ async function handleAuth(e) {
             }
         }
     } catch (err) {
-        console.error("Erro disparado no Fetch:", err);
+        console.error('Erro no auth:', err);
         showToast('Erro de conexão com o servidor.', 'error');
     }
 }
@@ -193,202 +173,264 @@ async function handleAuth(e) {
 function mostrarApp() {
     document.getElementById('auth-screen').classList.remove('active');
     document.getElementById('app-screen').classList.add('active');
-    document.getElementById('condo-name-display').innerHTML = escapeHTML(userData.condoName) || 'Condomínio';
+    document.getElementById('condo-name-display').textContent = userData.condoName || 'Condomínio';
 
     const btnEngrenagem = document.getElementById('btn-engrenagem');
 
     if (userData.role === 'admin') {
-        if (btnEngrenagem) btnEngrenagem.style.display = 'block';
-
+        if (btnEngrenagem) btnEngrenagem.style.display = 'inline-flex';
+        carregarAdminInfo();
+        carregarResumoFinanceiro();
         carregarMoradores();
-
-        // Proteções para caso você já tenha deletado esses painéis antigos
-        const financePanel = document.getElementById('finance-panel');
-        if (financePanel) financePanel.style.display = 'block';
-
-        const adminPanel = document.getElementById('admin-panel');
-        if (adminPanel) adminPanel.style.display = 'block';
-
-        const shareCode = document.getElementById('share-code');
-        if (shareCode) shareCode.innerText = userData.accessCode || '---';
-
-        const statusSpan = document.getElementById('payment-status');
-        if (statusSpan) {
-            statusSpan.innerText = userData.statusPagamento || 'DESCONHECIDO';
-
-            if (userData.statusPagamento === 'EM_DIA') {
-                statusSpan.style.color = '#10b981';
-            } else if (userData.statusPagamento === 'TRIAL') {
-                statusSpan.style.color = '#facc15';
-            } else {
-                statusSpan.style.color = '#ef4444';
-            }
-
-            // Atualiza os dados financeiros em tempo real
-            fetch(`${API_URL}/financeiro/resumo`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.statusPagamento) {
-                        userData.statusPagamento = data.statusPagamento;
-                        localStorage.setItem('gateos_status', data.statusPagamento);
-
-                        statusSpan.innerText = data.statusPagamento;
-
-                        if (data.statusPagamento === 'EM_DIA') {
-                            statusSpan.style.color = '#10b981'; // Verde
-                        } else if (data.statusPagamento === 'TRIAL') {
-                            statusSpan.style.color = '#3b82f6'; // Azul
-                        } else {
-                            statusSpan.style.color = '#ef4444'; // Vermelho
-                        }
-                    }
-
-                    // Captura a data do Asaas (dueDate) OU a data de expiração do banco (trialEndsAt)
-                    const dataBase = (data.resumo && data.resumo.dueDate) ? data.resumo.dueDate : data.trialEndsAt;
-
-                    if (dataBase) {
-                        // Formata a data garantindo que não sofra alteração de fuso horário local
-                        const dataObj = new Date(dataBase);
-                        // Como a data pode vir como YYYY-MM-DD, extraímos direto
-                        const dataFormatada = dataBase.includes('T') ? dataObj.toLocaleDateString('pt-BR') : dataBase.split('-').reverse().join('/');
-
-                        const textoPrefixo = data.statusPagamento === 'TRIAL' ? 'Expira em' : 'Vence em';
-                        statusSpan.innerHTML += `<br><span style="font-size:0.75rem; color:#94a3b8; font-weight:normal;">${textoPrefixo}: ${dataFormatada}</span>`;
-                    }
-                }).catch(err => console.error(err));
-        }
-
     } else {
-        // Lógica se for Morador
         if (btnEngrenagem) btnEngrenagem.style.display = 'none';
-
-        const addBar = document.getElementById('add-device-bar');
-        if (addBar) addBar.style.display = 'none';
-
-        const financePanel = document.getElementById('finance-panel');
-        if (financePanel) financePanel.style.display = 'none';
-
-        const adminPanel = document.getElementById('admin-panel');
-        if (adminPanel) adminPanel.style.display = 'none';
     }
 
     carregarDevices();
+
+    clearInterval(devicesRefreshInterval);
+    devicesRefreshInterval = setInterval(() => {
+        if (token && !document.hidden) {
+            carregarDevices();
+        }
+    }, 15000);
 }
 
 function mostrarAuth() {
     document.getElementById('app-screen').classList.remove('active');
     document.getElementById('auth-screen').classList.add('active');
-    setType('entrar_condominio');
 }
 
 function logout() {
     localStorage.clear();
     token = null;
+    clearInterval(devicesRefreshInterval);
+    clearInterval(countdownInterval);
     mostrarAuth();
+}
+
+async function carregarAdminInfo() {
+    try {
+        const res = await fetch(`${API_URL}/condominio/info`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        if (!res.ok) return;
+
+        const info = await res.json();
+        const shareCode = document.getElementById('share-code');
+        const usageEl = document.getElementById('units-usage');
+        const inputQtd = document.getElementById('input-qtd-unidades');
+
+        if (shareCode) {
+            shareCode.textContent = info.accessCode || '------';
+        }
+        if (info.codeExpiresAt) {
+            iniciarCronometro(info.codeExpiresAt);
+        }
+        if (usageEl) {
+            usageEl.textContent = `Ocupação: ${info.totalMoradores} de ${info.qtdUnidades || '--'} unidades`;
+        }
+        if (inputQtd && info.qtdUnidades) {
+            inputQtd.value = info.qtdUnidades;
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+async function carregarResumoFinanceiro() {
+    const statusSpan = document.getElementById('payment-status');
+    if (!statusSpan) return;
+
+    try {
+        const res = await fetch(`${API_URL}/financeiro/resumo`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        if (!res.ok) return;
+
+        const data = await res.json();
+        if (data.statusPagamento) {
+            userData.statusPagamento = data.statusPagamento;
+            localStorage.setItem('gateos_status', data.statusPagamento);
+            statusSpan.textContent = data.statusPagamento;
+
+            if (data.statusPagamento === 'EM_DIA') {
+                statusSpan.style.color = '#10b981';
+            } else if (data.statusPagamento === 'TRIAL') {
+                statusSpan.style.color = '#d97706';
+            } else {
+                statusSpan.style.color = '#ef4444';
+            }
+        }
+
+        const dataBase = (data.resumo && data.resumo.dueDate) ? data.resumo.dueDate : data.trialEndsAt;
+        if (dataBase) {
+            const dataFormatada = String(dataBase).includes('T')
+                ? new Date(dataBase).toLocaleDateString('pt-BR')
+                : String(dataBase).split('-').reverse().join('/');
+            const textoPrefixo = data.statusPagamento === 'TRIAL' ? 'Expira em' : 'Vencimento';
+
+            const subLine = document.createElement('span');
+            subLine.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-muted); font-weight:400; margin-top:2px;';
+            subLine.textContent = `${textoPrefixo}: ${dataFormatada}`;
+            statusSpan.appendChild(subLine);
+        }
+    } catch (err) {
+        console.error(err);
+    }
 }
 
 async function carregarDevices() {
     try {
-        const res = await fetch(`${API_URL}/devices`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const res = await fetch(`${API_URL}/devices`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        if (!res.ok) return;
+
         const devices = await res.json();
         const grid = document.getElementById('devicesList');
         grid.innerHTML = '';
 
-        if (devices.length === 0) {
-            grid.innerHTML = '<p style="color:#64748b; width:100%;">Nenhum portão cadastrado.</p>';
+        if (!Array.isArray(devices) || devices.length === 0) {
+            grid.innerHTML = '<p style="color: var(--text-subtle); font-size: 0.9rem;">Nenhum portão cadastrado neste condomínio.</p>';
             return;
         }
 
         devices.forEach(d => {
-            const btnLogs = userData.role === 'admin'
-                ? `<button onclick="verLogs('${d.serialNumber}')" style="background:none; border:none; color:#64748b; padding:5px; cursor:pointer;"><span class="material-icons-round">history</span></button>`
-                : '';
+            const card = document.createElement('div');
+            card.className = 'device-card';
 
-            const div = document.createElement('div');
-            div.className = 'device-card';
-            div.innerHTML = `
-                <div style="display:flex; justify-content:space-between; align-items:start;">
-                    <h3>${escapeHTML(d.nomeAmigavel)}</h3>
-                    ${btnLogs}
-                </div>
-                <div class="status-badge ${getStatusClass(d.statusUltimo)}">${d.statusUltimo}</div>
-                <button onclick="abrirPortao('${d.serialNumber}', this)" class="control-btn">
-                    <span class="material-icons-round">power_settings_new</span> ACIONAR
-                </button>
-            `;
-            grid.appendChild(div);
+            const top = document.createElement('div');
+            top.className = 'device-card-top';
+
+            const info = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'device-title';
+            title.textContent = d.nomeAmigavel;
+
+            const serial = document.createElement('div');
+            serial.className = 'device-serial mono';
+            serial.textContent = d.serialNumber;
+
+            info.appendChild(title);
+            info.appendChild(serial);
+            top.appendChild(info);
+
+            if (userData.role === 'admin') {
+                const logsBtn = document.createElement('button');
+                logsBtn.type = 'button';
+                logsBtn.className = 'row-icon-btn';
+                logsBtn.title = 'Histórico de acessos';
+                logsBtn.innerHTML = '<span class="material-icons-round" style="font-size:1.05rem;">history</span>';
+                logsBtn.addEventListener('click', () => verLogs(d.serialNumber));
+                top.appendChild(logsBtn);
+            }
+
+            const statusBadge = document.createElement('div');
+            statusBadge.className = `status-badge ${getStatusClass(d.statusUltimo)}`;
+            const dot = document.createElement('span');
+            dot.className = 'status-dot';
+            const statusText = document.createElement('span');
+            statusText.textContent = d.statusUltimo || 'OFFLINE';
+            statusBadge.appendChild(dot);
+            statusBadge.appendChild(statusText);
+
+            const actionBtn = document.createElement('button');
+            actionBtn.type = 'button';
+            actionBtn.className = 'control-btn';
+            actionBtn.innerHTML = '<span class="material-icons-round" style="font-size:1.1rem;">power_settings_new</span> Acionar portão';
+            actionBtn.addEventListener('click', () => abrirPortao(d.serialNumber, actionBtn));
+
+            card.appendChild(top);
+            card.appendChild(statusBadge);
+            card.appendChild(actionBtn);
+            grid.appendChild(card);
         });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+        console.error(e);
+    }
 }
 
 function getStatusClass(status) {
     if (!status) return 'offline';
     const s = status.toUpperCase();
+    if (s.includes('OFFLINE')) return 'offline';
     if (s.includes('ABERTO')) return 'aberto';
     if (s.includes('FECHADO')) return 'fechado';
-    if (s.includes('ONLINE')) return 'online'; // <-- Adicionado suporte para ONLINE
+    if (s.includes('ONLINE')) return 'online';
     return 'offline';
 }
 
 async function adicionarDevice() {
-    const nome = document.getElementById('devName').value;
-    const serialNumber = document.getElementById('devSN').value;
-    const securityCode = document.getElementById('devCode').value;
+    const nome = document.getElementById('devName').value.trim();
+    const serialNumber = document.getElementById('devSN').value.trim();
+    const securityCode = document.getElementById('devCode').value.trim();
 
-    const res = await fetch(`${API_URL}/devices`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ nomeAmigavel: nome, serialNumber, securityCode })
-    });
+    if (!nome || !serialNumber) {
+        return showToast('Informe o nome e o serial do dispositivo.', 'error');
+    }
 
-    if (res.ok) {
-        document.getElementById('devName').value = '';
-        document.getElementById('devSN').value = '';
-        carregarDevices();
-        showToast('Portão Adicionado!');
-    } else {
-        const data = await res.json();
-        showToast(data.error || 'Erro ao adicionar', 'error');
+    try {
+        const res = await fetch(`${API_URL}/devices`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ nomeAmigavel: nome, serialNumber, securityCode })
+        });
+
+        if (res.status === 401) return handleUnauthorized();
+
+        if (res.ok) {
+            document.getElementById('devName').value = '';
+            document.getElementById('devSN').value = '';
+            document.getElementById('devCode').value = '';
+            carregarDevices();
+            showToast('Portão salvo!');
+        } else {
+            const data = await res.json();
+            showToast(data.error || 'Erro ao adicionar', 'error');
+        }
+    } catch (e) {
+        showToast('Erro de conexão.', 'error');
     }
 }
 
-// Abertura com Trava do Asaas
 async function abrirPortao(sn, btnElement) {
     if (navigator.vibrate) navigator.vibrate(50);
 
     const originalContent = btnElement.innerHTML;
     btnElement.disabled = true;
-    btnElement.innerHTML = `<span class="material-icons-round spin">sync</span> ENVIANDO...`;
+    btnElement.innerHTML = '<span class="material-icons-round spin" style="font-size:1.1rem;">sync</span> Enviando...';
 
     try {
-        const res = await fetch(`${API_URL}/devices/${sn}/open`, {
+        const res = await fetch(`${API_URL}/devices/${encodeURIComponent(sn)}/open`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}` }
         });
 
-        // BARRADO PELO FINANCEIRO
-        if (res.status === 402) {
-            throw new Error('BLOCKED');
+        if (res.status === 401) return handleUnauthorized();
+        if (res.status === 402) throw new Error('BLOCKED');
+
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || 'GENERIC');
         }
 
-        if (!res.ok) throw new Error('GENERIC');
-
-        setTimeout(() => {
-            carregarDevices();
-            showToast('Comando entregue!', 'success');
-        }, 1500);
-
+        showToast('Comando enviado ao portão!', 'success');
+        setTimeout(() => carregarDevices(), 1500);
     } catch (e) {
         if (e.message === 'BLOCKED') {
             if (userData.role === 'admin') {
-                showToast('Assinatura pendente ou Trial expirado. Efetue o pagamento!', 'error');
+                showToast('Assinatura pendente ou período de teste expirado.', 'error');
             } else {
-                showToast('Sistema inoperante, contate seu síndico para averiguar a situação.', 'error');
+                showToast('Sistema temporariamente indisponível. Contate o síndico.', 'error');
             }
+        } else if (e.message !== 'GENERIC') {
+            showToast(e.message, 'error');
         } else {
-            showToast('Erro ao comunicar com o portão', 'error');
+            showToast('Erro ao comunicar com o portão.', 'error');
         }
     } finally {
         btnElement.disabled = false;
@@ -404,41 +446,55 @@ function toggleLogs(show) {
 async function verLogs(sn) {
     toggleLogs(true);
     const container = document.getElementById('logs-list');
-    container.innerHTML = '<p style="text-align:center;">Carregando...</p>';
+    container.innerHTML = '<p style="text-align:center; color: var(--text-muted); font-size:0.85rem;">Carregando...</p>';
 
-    const res = await fetch(`${API_URL}/devices/${sn}/logs`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const logs = await res.json();
-
-    let html = '<table style="width:100%; text-align:left; font-size:0.8rem;">';
-    logs.forEach(l => {
-        const safeUser = escapeHTML(l.user ? l.user.email.split('@')[0] : 'User');
-        const safeAction = escapeHTML(l.acao);
-        let unidadeInfo = '';
-        if (l.user && l.user.unitNumber) {
-            const tipo = l.user.unitType === 'casa' ? 'Casa' : 'Apto';
-            const bloco = l.user.unitBlock ? ` Bloco ${l.user.unitBlock}` : '';
-            unidadeInfo = ` <span style="color:#64748b; font-size:0.75rem;">(${tipo} ${l.user.unitNumber}${bloco})</span>`;
+    try {
+        const res = await fetch(`${API_URL}/devices/${encodeURIComponent(sn)}/logs`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        if (!res.ok) {
+            container.innerHTML = '<p style="color:#f87171;">Erro ao carregar histórico.</p>';
+            return;
         }
 
-        html += `<tr>
-            <td style="padding:5px; color:var(--primary);">${safeUser}${unidadeInfo}</td>
-            <td>${safeAction}</td>
-            <td style="color:#64748b;">${new Date(l.dataHora).toLocaleTimeString()}</td>
-        </tr>`;
-    });
-    html += '</table>';
-    container.innerHTML = html;
+        const logs = await res.json();
+        if (!logs.length) {
+            container.innerHTML = '<p style="text-align:center; color: var(--text-subtle); font-size:0.85rem;">Sem registros de acionamento.</p>';
+            return;
+        }
+
+        let html = '<table class="logs-table"><thead><tr><th>Usuário</th><th>Ação</th><th>Horário</th></tr></thead><tbody>';
+        logs.forEach(l => {
+            const safeUser = escapeHTML(l.user ? l.user.email.split('@')[0] : 'Usuário removido');
+            const safeAction = escapeHTML(l.acao);
+            let unidadeInfo = '';
+            if (l.user && l.user.unitNumber) {
+                const tipo = l.user.unitType === 'casa' ? 'Casa' : 'Apto';
+                const bloco = l.user.unitBlock ? ` Bl. ${escapeHTML(l.user.unitBlock)}` : '';
+                unidadeInfo = ` <span style="color:var(--text-subtle); font-size:0.75rem;">(${tipo} ${escapeHTML(l.user.unitNumber)}${bloco})</span>`;
+            }
+
+            html += `<tr>
+                <td class="user-col">${safeUser}${unidadeInfo}</td>
+                <td>${safeAction}</td>
+                <td class="mono">${new Date(l.dataHora).toLocaleString('pt-BR')}</td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+        container.innerHTML = html;
+    } catch (e) {
+        container.innerHTML = '<p style="color:#f87171;">Erro de comunicação.</p>';
+    }
 }
 
 function showToast(msg, type = 'success') {
     const container = document.getElementById('toast-container');
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerText = msg;
+    toast.textContent = msg;
     container.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    setTimeout(() => toast.remove(), 3500);
 }
 
 function toggleUnitFields() {
@@ -446,7 +502,7 @@ function toggleUnitFields() {
     const detailsDiv = document.getElementById('unit-details');
 
     if (isSingle) {
-        detailsDiv.style.opacity = '0.3';
+        detailsDiv.style.opacity = '0.35';
         detailsDiv.style.pointerEvents = 'none';
         document.getElementById('unitNumber').value = '1';
         document.getElementById('unitBlock').value = 'Único';
@@ -458,20 +514,17 @@ function toggleUnitFields() {
     }
 }
 
-let countdownInterval;
-
 async function gerarNovoConvite() {
     try {
         const res = await fetch(`${API_URL}/condominio/gerar-convite`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}` }
         });
-
+        if (res.status === 401) return handleUnauthorized();
         if (!res.ok) throw new Error('Falha ao gerar código');
 
         const data = await res.json();
-        document.getElementById('share-code').innerText = data.code;
-
+        document.getElementById('share-code').textContent = data.code;
         iniciarCronometro(data.expiresAt);
         showToast('Código gerado com sucesso!', 'success');
     } catch (err) {
@@ -483,33 +536,59 @@ function iniciarCronometro(dataExpiracaoStr) {
     clearInterval(countdownInterval);
     const expireDate = new Date(dataExpiracaoStr).getTime();
     const timerDisplay = document.getElementById('code-timer');
+    if (!timerDisplay) return;
 
-    countdownInterval = setInterval(() => {
-        const now = new Date().getTime();
-        const distance = expireDate - now;
-
+    const updateTimer = () => {
+        const distance = expireDate - Date.now();
         if (distance <= 0) {
             clearInterval(countdownInterval);
-            timerDisplay.innerText = "CÓDIGO EXPIRADO";
-            timerDisplay.style.color = "#ef4444";
-            document.getElementById('share-code').innerText = "------";
+            timerDisplay.textContent = 'Código expirado';
+            timerDisplay.style.color = '#ef4444';
+            document.getElementById('share-code').textContent = '------';
             return;
         }
 
         const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
         const seconds = Math.floor((distance % (1000 * 60)) / 1000);
 
-        timerDisplay.innerText = `Expira em: ${minutes}m ${seconds}s`;
-        timerDisplay.style.color = "#10b981";
-    }, 1000);
+        timerDisplay.textContent = `Expira em ${minutes}m ${seconds}s`;
+        timerDisplay.style.color = '#10b981';
+    };
+
+    updateTimer();
+    countdownInterval = setInterval(updateTimer, 1000);
+}
+
+async function atualizarUnidades() {
+    const novaQuantidade = parseInt(document.getElementById('input-qtd-unidades').value, 10);
+    if (!novaQuantidade || novaQuantidade < 1) {
+        return showToast('Informe uma quantidade válida.', 'error');
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/condominio/atualizar-unidades`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ novaQuantidade })
+        });
+        if (res.status === 401) return handleUnauthorized();
+
+        const data = await res.json();
+        if (res.ok) {
+            showToast('Quantidade de unidades atualizada!', 'success');
+            carregarAdminInfo();
+        } else {
+            showToast(data.error || 'Erro ao atualizar plano.', 'error');
+        }
+    } catch (e) {
+        showToast('Erro de conexão.', 'error');
+    }
 }
 
 async function salvarNovaSenha() {
     const newPassword = document.getElementById('new-safe-pass').value;
-
     if (newPassword.length < 6) {
-        showToast('A senha deve ter pelo menos 6 caracteres.', 'error');
-        return;
+        return showToast('A senha deve ter pelo menos 6 caracteres.', 'error');
     }
 
     try {
@@ -521,13 +600,16 @@ async function salvarNovaSenha() {
             },
             body: JSON.stringify({ newPassword })
         });
+        if (res.status === 401) return handleUnauthorized();
 
         if (res.ok) {
+            const cancelBtn = document.getElementById('cancel-pass-btn');
+            if (cancelBtn) cancelBtn.style.display = 'inline-flex';
             document.getElementById('modal-force-pass').classList.remove('active');
-            showToast('Senha atualizada! Bem-vindo ao GateOS.', 'success');
-            mostrarApp();
+            showToast('Senha atualizada com sucesso!', 'success');
         } else {
-            showToast('Erro ao atualizar a senha.', 'error');
+            const data = await res.json().catch(() => ({}));
+            showToast(data.error || 'Erro ao atualizar a senha.', 'error');
         }
     } catch (err) {
         showToast('Erro de conexão.', 'error');
@@ -535,11 +617,11 @@ async function salvarNovaSenha() {
 }
 
 async function gerarPagamento() {
-    const btn = document.querySelector('#finance-panel button');
+    const btn = document.getElementById('btn-pagar-fatura');
     if (!btn) return;
 
     const textoOriginal = btn.innerHTML;
-    btn.innerHTML = `<span class="material-icons-round spin">sync</span> PROCESSANDO...`;
+    btn.innerHTML = '<span class="material-icons-round spin" style="font-size:1rem;">sync</span> Processando...';
     btn.disabled = true;
 
     try {
@@ -547,11 +629,11 @@ async function gerarPagamento() {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}` }
         });
+        if (res.status === 401) return handleUnauthorized();
 
         const data = await res.json();
-
         if (res.ok && data.linkPagamento) {
-            window.open(data.linkPagamento, '_blank');
+            window.open(data.linkPagamento, '_blank', 'noopener');
         } else {
             showToast(data.error || 'Erro ao localizar fatura.', 'error');
         }
@@ -563,72 +645,112 @@ async function gerarPagamento() {
     }
 }
 
-// ==========================================
-// REGISTRO DO SERVICE WORKER (PWA)
-// ==========================================
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/service-worker.js')
-            .then(registration => {
-                console.log('ServiceWorker registrado com sucesso:', registration.scope);
-            })
-            .catch(err => {
-                console.log('Falha ao registrar o ServiceWorker:', err);
-            });
-    });
+function togglePasswordVisibility(btn) {
+    const field = btn.closest('.password-field');
+    const input = field ? field.querySelector('input') : null;
+    if (!input) return;
+
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+
+    const icon = btn.querySelector('i');
+    if (icon) {
+        icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    }
 }
 
-// ==========================================
-// GESTÃO DE MORADORES E SENHAS (AIRBNB)
-// ==========================================
+function resetPasswordField(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.type = 'password';
+    const field = input.closest('.password-field');
+    const btn = field ? field.querySelector('.toggle-password-btn') : null;
+    if (btn) {
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', 'Mostrar senha');
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = 'bi bi-eye';
+    }
+}
 
-// Para qualquer usuário mudar a PRÓPRIA senha
 function abrirModalMinhaSenha() {
+    const cancelBtn = document.getElementById('cancel-pass-btn');
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
     document.getElementById('new-safe-pass').value = '';
+    resetPasswordField('new-safe-pass');
     document.getElementById('modal-force-pass').classList.add('active');
 }
 
-// Carrega os moradores apenas se for o Síndico (chame dentro do mostrarApp())
 async function carregarMoradores() {
     try {
-        const res = await fetch(`${API_URL}/condominio/moradores`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const res = await fetch(`${API_URL}/condominio/moradores`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        if (!res.ok) return;
+
         const moradores = await res.json();
         const container = document.getElementById('moradores-list');
         container.innerHTML = '';
 
         if (moradores.length === 0) {
-            container.innerHTML = '<p style="color:#64748b; font-size: 0.85rem;">Nenhum morador na base.</p>';
+            container.innerHTML = '<p style="color:var(--text-subtle); font-size:0.84rem;">Nenhum morador cadastrado.</p>';
             return;
         }
 
         moradores.forEach(m => {
-            const div = document.createElement('div');
-            div.style.cssText = 'display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #334155; padding: 8px 0; font-size: 0.85rem;';
+            const row = document.createElement('div');
+            row.className = 'morador-row';
+
+            const info = document.createElement('div');
+            const nameStrong = document.createElement('strong');
+            nameStrong.style.color = 'var(--text)';
+            nameStrong.textContent = m.email.split('@')[0];
+
             const tipo = m.unitType === 'casa' ? 'Casa' : 'Apto';
             const bloco = m.unitBlock ? ` Bl. ${m.unitBlock}` : '';
+            const unitSpan = document.createElement('span');
+            unitSpan.style.color = 'var(--text-muted)';
+            unitSpan.textContent = ` (${tipo} ${m.unitNumber || '-'}${bloco})`;
 
-            div.innerHTML = `
-                <div style="color: #cbd5e1;">
-                    <strong>${escapeHTML(m.email.split('@')[0])}</strong> <span style="color:#64748b">(${tipo} ${m.unitNumber}${bloco})</span>
-                </div>
-                <div>
-                    <button onclick="abrirModalSenhaAdmin('${m.id}', '${m.email}')" style="background:none; border:none; color:var(--primary); cursor:pointer; margin-right: 10px;" title="Alterar Senha do Morador">
-                        <span class="material-icons-round" style="font-size: 1.1rem;">password</span>
-                    </button>
-                    <button onclick="removerMorador('${m.id}')" style="background:none; border:none; color:#ef4444; cursor:pointer;" title="Revogar Acesso (Excluir)">
-                        <span class="material-icons-round" style="font-size: 1.1rem;">delete_forever</span>
-                    </button>
-                </div>
-            `;
-            container.appendChild(div);
+            info.appendChild(nameStrong);
+            info.appendChild(unitSpan);
+
+            const actions = document.createElement('div');
+            actions.className = 'morador-actions';
+
+            const passBtn = document.createElement('button');
+            passBtn.type = 'button';
+            passBtn.className = 'row-icon-btn';
+            passBtn.title = 'Alterar senha do morador';
+            passBtn.innerHTML = '<span class="material-icons-round" style="font-size:1rem;">password</span>';
+            passBtn.addEventListener('click', () => abrirModalSenhaAdmin(m.id, m.email));
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'row-icon-btn danger';
+            delBtn.title = 'Revogar acesso';
+            delBtn.innerHTML = '<span class="material-icons-round" style="font-size:1rem;">delete_forever</span>';
+            delBtn.addEventListener('click', () => removerMorador(m.id));
+
+            actions.appendChild(passBtn);
+            actions.appendChild(delBtn);
+            row.appendChild(info);
+            row.appendChild(actions);
+            container.appendChild(row);
         });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+        console.error(e);
+    }
 }
 
 function abrirModalSenhaAdmin(id, email) {
     document.getElementById('morador-id-modal').value = id;
-    document.getElementById('morador-nome-modal').innerText = `Definindo nova senha para: ${email}`;
+    document.getElementById('morador-nome-modal').textContent = `Definindo nova senha para: ${email}`;
     document.getElementById('nova-senha-morador').value = '';
+    resetPasswordField('nova-senha-morador');
     document.getElementById('modal-morador-senha').classList.add('active');
 }
 
@@ -643,38 +765,149 @@ async function salvarSenhaMoradorAdmin() {
     if (novaSenha.length < 6) return showToast('A senha deve ter no mínimo 6 caracteres.', 'error');
 
     try {
-        const res = await fetch(`${API_URL}/condominio/moradores/${id}/senha`, {
+        const res = await fetch(`${API_URL}/condominio/moradores/${encodeURIComponent(id)}/senha`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
             body: JSON.stringify({ novaSenha })
         });
+        if (res.status === 401) return handleUnauthorized();
         if (res.ok) {
             showToast('Senha do morador alterada!', 'success');
             fecharModalMorador();
         } else {
-            showToast('Erro ao alterar senha', 'error');
+            const data = await res.json().catch(() => ({}));
+            showToast(data.error || 'Erro ao alterar senha', 'error');
         }
-    } catch (e) { showToast('Erro de conexão', 'error'); }
+    } catch (e) {
+        showToast('Erro de conexão', 'error');
+    }
 }
 
 async function removerMorador(id) {
-    if (!confirm('Deseja excluir permanentemente este morador? O acesso dele será cortado na hora.')) return;
+    if (!confirm('Deseja revogar permanentemente o acesso deste morador?')) return;
     try {
-        const res = await fetch(`${API_URL}/condominio/moradores/${id}`, {
+        const res = await fetch(`${API_URL}/condominio/moradores/${encodeURIComponent(id)}`, {
             method: 'DELETE',
             headers: { 'Authorization': `Bearer ${token}` }
         });
+        if (res.status === 401) return handleUnauthorized();
         if (res.ok) {
-            showToast('Morador expulso do sistema!', 'success');
+            showToast('Acesso do morador revogado!', 'success');
             carregarMoradores();
+            carregarAdminInfo();
         }
-    } catch (e) { showToast('Erro ao excluir', 'error'); }
+    } catch (e) {
+        showToast('Erro ao excluir morador', 'error');
+    }
 }
 
 function abrirConfiguracoes() {
     document.getElementById('modal-configuracoes').classList.add('active');
-    carregarMoradores(); // Carrega os inquilinos só quando abre a engrenagem
+    carregarAdminInfo();
+    carregarResumoFinanceiro();
+    carregarMoradores();
 }
+
 function fecharConfiguracoes() {
     document.getElementById('modal-configuracoes').classList.remove('active');
+}
+
+function abrirModalEsqueciSenha() {
+    const emailAtual = document.getElementById('email').value.trim();
+    document.getElementById('forgot-email').value = emailAtual;
+    document.getElementById('modal-forgot-pass').classList.add('active');
+}
+
+function fecharModalEsqueciSenha() {
+    document.getElementById('modal-forgot-pass').classList.remove('active');
+}
+
+async function solicitarRecuperacaoSenha(e) {
+    e.preventDefault();
+    const email = document.getElementById('forgot-email').value.trim();
+    const btn = document.getElementById('btn-forgot-submit');
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+
+    try {
+        const res = await fetch(`${API_URL}/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            fecharModalEsqueciSenha();
+            showToast(data.message || 'Solicitação enviada! Verifique seu e-mail.', 'success');
+        } else {
+            showToast(data.error || 'Erro ao solicitar recuperação.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de conexão com o servidor.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Enviar link';
+    }
+}
+
+function abrirModalResetSenha() {
+    document.getElementById('reset-new-pass').value = '';
+    document.getElementById('reset-confirm-pass').value = '';
+    resetPasswordField('reset-new-pass');
+    resetPasswordField('reset-confirm-pass');
+    document.getElementById('modal-reset-pass').classList.add('active');
+}
+
+function fecharModalResetSenha() {
+    pendingResetToken = '';
+    document.getElementById('modal-reset-pass').classList.remove('active');
+}
+
+async function confirmarResetSenha(e) {
+    e.preventDefault();
+    const newPassword = document.getElementById('reset-new-pass').value;
+    const confirmPassword = document.getElementById('reset-confirm-pass').value;
+
+    if (newPassword.length < 6) {
+        return showToast('A senha deve ter pelo menos 6 caracteres.', 'error');
+    }
+    if (newPassword !== confirmPassword) {
+        return showToast('As senhas não coincidem.', 'error');
+    }
+    if (!pendingResetToken) {
+        return showToast('Token de recuperação ausente ou expirado.', 'error');
+    }
+
+    const btn = document.getElementById('btn-reset-submit');
+    btn.disabled = true;
+    btn.textContent = 'Salvando...';
+
+    try {
+        const res = await fetch(`${API_URL}/auth/reset-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: pendingResetToken, newPassword })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            fecharModalResetSenha();
+            switchTab('login');
+            showToast(data.message || 'Senha redefinida com sucesso!', 'success');
+        } else {
+            showToast(data.error || 'Link inválido ou expirado.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de conexão com o servidor.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Salvar nova senha';
+    }
+}
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+            .then((reg) => reg.update())
+            .catch(() => {});
+    });
 }

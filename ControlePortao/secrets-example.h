@@ -1,30 +1,22 @@
 /*
-  ARQUIVO: secrets.h (Exemplo)
-  Renomeie este arquivo para "secrets.h" e preencha com suas credenciais.
-  NÃO COMPARTILHE O ARQUIVO PREENCHIDO.
+  ARQUIVO: secrets-example.h
+  Copie este arquivo para "secrets.h" e preencha com suas credenciais locais.
+  NÃO versione "secrets.h" no repositório.
 */
 
 #ifndef SECRETS_H
 #define SECRETS_H
 
-// --- CREDENCIAIS WI-FI (Padrão/Fallback) ---
-// O sistema tenta usar estas se não houver nada salvo na memória flash
-const char* WIFI_SSID_DEFAULT = "NOME_DO_WIFI";
-const char* WIFI_PASS_DEFAULT = "SENHA_DO_WIFI";
-
 // --- CREDENCIAIS HIVEMQ (MQTT) ---
-// Obtenha estes dados no painel do HiveMQ Cloud -> Access Management
-MQTT_HOST= //s1...
-MQTT_PORT=8883
-MQTT_USER= //Usuario
-MQTT_PASS="" //Coloque sua senha do MQTT HiveMQ
+const char* MQTT_HOST = "seu-cluster.s1.eu.hivemq.cloud";
+const int   MQTT_PORT = 8883;
+const char* MQTT_USER = "seu_usuario_mqtt";
+const char* MQTT_PASS = "sua_senha_mqtt";
 
 // --- SEGURANÇA DO DISPOSITIVO ---
-// Senha padrão para pareamento inicial do hardware
-const char* DEVICE_CODE_DEFAULT = "1234"; 
+const char* DEVICE_CODE_DEFAULT = "1234";
 
-// --- CERTIFICADO SSL (ISRG Root X1 - Usado pela HiveMQ) ---
-// Este certificado é público e necessário para a conexão segura (TLS)
+// --- CERTIFICADO SSL (ISRG Root X1 - Usado pela HiveMQ Cloud) ---
 const char* HIVEMQ_CERT_CA = \
 "-----BEGIN CERTIFICATE-----\n" \
 "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\n" \
@@ -32,17 +24,31 @@ const char* HIVEMQ_CERT_CA = \
 "cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4\n" \
 "WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu\n" \
 "ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY\n" \
-"MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3uleqGksS8q87G43XC\n" \
-"WAtenxB31Gho3uQsRyVIag80YtDkW6VMk/Mny6a53XlIKP84zSPfB6FCIWH5XySh\n" \
-"Czp8yaOXD+eQA39zCq29UZB45kslr27pXlG94ZUeFdsItL2tYA99GazbeANTyxXG\n" \
-"1I+3yHg80xr83tX2OHxpx+M/T1WTeRNsq976dnjO17Ar+tbg8q31tQ7X1ZLQC0e+\n" \
-"z60FqP1MME7zX9uzOCvULe4E34YYL8s8px76pDzw7sYkyE5ZMUB+eZDsTEK0VR8P\n" \
-"a+h+x9M95X7EPdrJOkN11VlZ39r47e5pL2S7ckB0YszFPCuxdF6WSkjo2L38A/qD\n" \
-"2r15200QIq5Q2NCtq0rS5vI4cW1w7nOL76s50a30jTV5/684YWre0F6gR8hSwxi6\n" \
-"B24j2o8E2c7wK8j10AZv4o4h50JzX1az6fO987O5jN1G9O/X6pU3q4Q04q02q5k6\n" \
-"n6kP7iG+t1sIC7JvO4t/f2wJ26t1t/j33y6r8g2v0Eigp9/6Gk37i45/h1i81W16\n" \
-"17e76oY62O5r1j4009N/a8+5c7iY1g45kCQ8lSS6z4sB8y9s2joG8p8p1FqU9O/T\n" \
-"6Q2+j+4hD4r8m5g+o6+6\n" \
+"MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc\n" \
+"h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+\n" \
+"0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U\n" \
+"A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW\n" \
+"T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH\n" \
+"B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC\n" \
+"B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv\n" \
+"KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn\n" \
+"OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn\n" \
+"jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw\n" \
+"qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI\n" \
+"rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV\n" \
+"HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq\n" \
+"hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL\n" \
+"ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZG\n" \
+"Q3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/\n" \
+"KKNFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCg\n" \
+"KQ5ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvH\n" \
+"u7UrTkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8\n" \
+"NwdCjNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZA\n" \
+"JzVcoyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ\n" \
+"2qxq4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d1\n" \
+"1TPAmRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwx\n" \
+"A57demyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItre\n" \
+"GCc=\n" \
 "-----END CERTIFICATE-----\n";
 
 #endif

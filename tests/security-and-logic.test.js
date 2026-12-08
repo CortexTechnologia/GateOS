@@ -1,0 +1,304 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const path = require('node:path');
+
+// Lightweight dependency stubs so tests run reliably offline/without external DB
+function loadWithMocks(targetPath, mocks) {
+    const resolved = require.resolve(targetPath);
+    delete require.cache[resolved];
+    const originalLoad = Module._load;
+    Module._load = function (request, parent, isMain) {
+        if (Object.prototype.hasOwnProperty.call(mocks, request)) {
+            return mocks[request];
+        }
+        return originalLoad.call(this, request, parent, isMain);
+    };
+    try {
+        return require(resolved);
+    } finally {
+        Module._load = originalLoad;
+    }
+}
+
+function createMockRes() {
+    const res = {
+        statusCode: 200,
+        body: null,
+        status(code) {
+            this.statusCode = code;
+            return this;
+        },
+        json(payload) {
+            this.body = payload;
+            return this;
+        },
+        sendStatus(code) {
+            this.statusCode = code;
+            return this;
+        }
+    };
+    return res;
+}
+
+test('auth middleware: getJwtSecret falha em produção sem JWT_SECRET forte', () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'short';
+
+    const auth = loadWithMocks(path.resolve('src/middlewares/auth.js'), {
+        dotenv: { config: () => ({}) },
+        jsonwebtoken: { verify: () => ({}) },
+        '../config/prisma': {}
+    });
+
+    assert.throws(() => auth.getJwtSecret(), /JWT_SECRET/);
+
+    process.env.NODE_ENV = prevEnv;
+    process.env.JWT_SECRET = prevSecret;
+});
+
+test('auth middleware: authenticate rejeita usuário removido do banco (revogação de acesso)', async () => {
+    const auth = loadWithMocks(path.resolve('src/middlewares/auth.js'), {
+        dotenv: { config: () => ({}) },
+        jsonwebtoken: { verify: () => ({ id: 'user-removido', role: 'morador' }) },
+        '../config/prisma': {
+            user: { findUnique: async () => null }
+        }
+    });
+
+    const req = { headers: { authorization: 'Bearer token_valido' } };
+    const res = createMockRes();
+    let nextCalled = false;
+
+    await auth.authenticate(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(res.statusCode, 401);
+});
+
+test('auth middleware: checkSubscription expira TRIAL vencido e bloqueia SUSPENSO', async () => {
+    let updatedTo = null;
+    const auth = loadWithMocks(path.resolve('src/middlewares/auth.js'), {
+        dotenv: { config: () => ({}) },
+        jsonwebtoken: { verify: () => ({}) },
+        '../config/prisma': {
+            condominio: {
+                findUnique: async ({ where }) => {
+                    if (where.id === 'condo-expired') {
+                        return { id: 'condo-expired', statusPagamento: 'TRIAL', trialEndsAt: new Date(Date.now() - 86400000) };
+                    }
+                    return { id: 'condo-suspenso', statusPagamento: 'SUSPENSO' };
+                },
+                update: async ({ data }) => { updatedTo = data.statusPagamento; }
+            }
+        }
+    });
+
+    const resExpired = createMockRes();
+    await auth.checkSubscription({ user: { condominioId: 'condo-expired' } }, resExpired, () => {});
+    assert.equal(resExpired.statusCode, 402);
+    assert.equal(updatedTo, 'PENDENTE');
+
+    const resSuspended = createMockRes();
+    await auth.checkSubscription({ user: { condominioId: 'condo-suspenso' } }, resSuspended, () => {});
+    assert.equal(resSuspended.statusCode, 402);
+});
+
+test('security middleware: sanitizeInput preserva senhas e limpa XSS em outros campos', () => {
+    const security = loadWithMocks(path.resolve('src/middlewares/security.js'), {
+        helmet: () => (req, res, next) => next(),
+        'express-rate-limit': () => (req, res, next) => next(),
+        xss: (str) => str.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    });
+
+    const req = {
+        body: {
+            nome: '<script>alert(1)</script>',
+            password: 'Minha<Senha>123',
+            newPassword: 'Outra<Senha>456',
+            nested: { note: '<b>teste</b>' }
+        }
+    };
+    const res = createMockRes();
+
+    security.sanitizeInput(req, res, () => {});
+    assert.equal(req.body.nome, '&lt;script&gt;alert(1)&lt;/script&gt;');
+    assert.equal(req.body.password, 'Minha<Senha>123');
+    assert.equal(req.body.newPassword, 'Outra<Senha>456');
+    assert.equal(req.body.nested.note, '&lt;b&gt;teste&lt;/b&gt;');
+});
+
+test('deviceController: cadastrarDispositivo bloqueia dispositivo de outro condomínio', async () => {
+    const deviceController = loadWithMocks(path.resolve('src/controllers/deviceController.js'), {
+        '../config/prisma': {
+            device: {
+                findUnique: async () => ({ serialNumber: 'AA:BB:CC', condominioId: 'condo-outro' })
+            }
+        },
+        '../config/mqtt': { mqttClient: { connected: true, publish: () => {} } }
+    });
+
+    const res = createMockRes();
+    await deviceController.cadastrarDispositivo(
+        { body: { nomeAmigavel: 'Portão Principal', serialNumber: 'aa:bb:cc' }, user: { condominioId: 'condo-1' } },
+        res
+    );
+    assert.equal(res.statusCode, 403);
+});
+
+test('deviceController: abrirPortao retorna 503 se MQTT offline', async () => {
+    const deviceController = loadWithMocks(path.resolve('src/controllers/deviceController.js'), {
+        '../config/prisma': {
+            device: { findFirst: async () => ({ serialNumber: 'SN1', securityCode: '1234' }) }
+        },
+        '../config/mqtt': { mqttClient: { connected: false } }
+    });
+
+    const res = createMockRes();
+    await deviceController.abrirPortao({ params: { sn: 'SN1' }, user: { id: 'u1', condominioId: 'c1' } }, res);
+    assert.equal(res.statusCode, 503);
+});
+
+test('paymentRoutes webhook: rejeita requisição sem token mesmo quando env não está definida', async () => {
+    const prevToken = process.env.ASAAS_WEBHOOK_TOKEN;
+    const prevAlias = process.env.ASAAS_WEBHOOK;
+    delete process.env.ASAAS_WEBHOOK_TOKEN;
+    delete process.env.ASAAS_WEBHOOK;
+
+    const routes = {};
+    const mockRouter = {
+        post(route, ...handlers) { routes[`POST ${route}`] = handlers[handlers.length - 1]; },
+        get(route, ...handlers) { routes[`GET ${route}`] = handlers[handlers.length - 1]; }
+    };
+
+    loadWithMocks(path.resolve('src/routes/paymentRoutes.js'), {
+        express: { Router: () => mockRouter },
+        '../config/prisma': {},
+        '../middlewares/auth': { authenticate: () => {}, isAdmin: () => {} },
+        '../middlewares/security': { paymentLimiter: () => {} },
+        '../services/asaasService': {}
+    });
+
+    const res = createMockRes();
+    await routes['POST /webhook']({ headers: {}, body: { event: 'PAYMENT_RECEIVED', payment: { customer: 'cus_1' } } }, res);
+    assert.equal(res.statusCode, 401);
+
+    if (prevToken !== undefined) process.env.ASAAS_WEBHOOK_TOKEN = prevToken;
+    if (prevAlias !== undefined) process.env.ASAAS_WEBHOOK = prevAlias;
+});
+
+test('authController: forgotPassword não enumera usuário inexistente e envia link para existente', async () => {
+    const crypto = require('node:crypto');
+    let emailEnviado = null;
+
+    const jwtStub = {
+        sign: (payload, secret) => {
+            const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
+            const sig = crypto.createHmac('sha256', secret).update(data).digest('base64url');
+            return `${data}.${sig}`;
+        },
+        decode: (tok) => JSON.parse(Buffer.from(tok.split('.')[0], 'base64url').toString('utf8')),
+        verify: (tok, secret) => {
+            const [data, sig] = tok.split('.');
+            const expected = crypto.createHmac('sha256', secret).update(data).digest('base64url');
+            if (sig !== expected) throw new Error('invalid signature');
+            return JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+        }
+    };
+
+    const userFake = { id: 'u-1', email: 'morador@condo.com', nome: 'Carlos', password: '$2b$10$hashAntigo' };
+
+    const authController = loadWithMocks(path.resolve('src/controllers/authController.js'), {
+        bcryptjs: { hash: async (p) => `hashed:${p}`, compare: async () => true },
+        jsonwebtoken: jwtStub,
+        '../config/prisma': {
+            user: {
+                findUnique: async ({ where }) => {
+                    if (where.email === userFake.email || where.id === userFake.id) return userFake;
+                    return null;
+                },
+                update: async ({ data }) => {
+                    userFake.password = data.password;
+                    return userFake;
+                }
+            }
+        },
+        '../middlewares/auth': { getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars' },
+        '../services/emailService': {
+            sendPasswordResetEmail: async (info) => { emailEnviado = info; }
+        }
+    });
+
+    const resUnknown = createMockRes();
+    await authController.forgotPassword(
+        { body: { email: 'naoexiste@condo.com' }, protocol: 'https', get: () => 'gateos.com.br' },
+        resUnknown
+    );
+    assert.equal(resUnknown.statusCode, 200);
+    assert.equal(emailEnviado, null);
+
+    const resKnown = createMockRes();
+    await authController.forgotPassword(
+        { body: { email: 'morador@condo.com' }, protocol: 'https', get: () => 'gateos.com.br' },
+        resKnown
+    );
+    assert.equal(resKnown.statusCode, 200);
+    assert.ok(emailEnviado && emailEnviado.resetUrl.includes('resetToken='));
+
+    const token = decodeURIComponent(emailEnviado.resetUrl.split('resetToken=')[1]);
+    const resReset = createMockRes();
+    await authController.resetPassword({ body: { token, newPassword: 'novaSenha123' } }, resReset);
+    assert.equal(resReset.statusCode, 200);
+    assert.equal(userFake.password, 'hashed:novaSenha123');
+
+    // Token de uso único: tentar reutilizar o mesmo token deve falhar com 400
+    const resReuse = createMockRes();
+    await authController.resetPassword({ body: { token, newPassword: 'outraSenha123' } }, resReuse);
+    assert.equal(resReuse.statusCode, 400);
+});
+
+test('authController: forgotPassword aplica cooldown por e-mail e respeita DAILY_EMAIL_LIMIT', async () => {
+    const prevLimit = process.env.DAILY_EMAIL_LIMIT;
+    process.env.DAILY_EMAIL_LIMIT = '1';
+
+    let emailsSent = 0;
+    const users = {
+        'a@condo.com': { id: 'u-a', email: 'a@condo.com', nome: 'A', password: 'h1' },
+        'b@condo.com': { id: 'u-b', email: 'b@condo.com', nome: 'B', password: 'h2' }
+    };
+
+    const authController = loadWithMocks(path.resolve('src/controllers/authController.js'), {
+        bcryptjs: { hash: async (p) => p, compare: async () => true },
+        jsonwebtoken: { sign: () => 'tok' },
+        '../config/prisma': {
+            user: { findUnique: async ({ where }) => users[where.email] || null }
+        },
+        '../middlewares/auth': { getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars' },
+        '../services/emailService': {
+            sendPasswordResetEmail: async () => { emailsSent += 1; }
+        }
+    });
+
+    const resFirst = createMockRes();
+    await authController.forgotPassword({ body: { email: 'a@condo.com' }, protocol: 'https', get: () => 'gateos.com.br' }, resFirst);
+    assert.equal(resFirst.statusCode, 200);
+    assert.equal(emailsSent, 1);
+
+    // 2a tentativa para o mesmo e-mail: cai no limite diário (1) -> 429; vamos testar cooldown com limite maior
+    process.env.DAILY_EMAIL_LIMIT = '10';
+    const resCooldown = createMockRes();
+    await authController.forgotPassword({ body: { email: 'a@condo.com' }, protocol: 'https', get: () => 'gateos.com.br' }, resCooldown);
+    assert.equal(resCooldown.statusCode, 200);
+    assert.equal(emailsSent, 1); // não enviou segundo e-mail!
+
+    // Outro e-mail quando DAILY_EMAIL_LIMIT já foi atingido (1): bloqueia com 429
+    process.env.DAILY_EMAIL_LIMIT = '1';
+    const resDailyCap = createMockRes();
+    await authController.forgotPassword({ body: { email: 'b@condo.com' }, protocol: 'https', get: () => 'gateos.com.br' }, resDailyCap);
+    assert.equal(resDailyCap.statusCode, 429);
+    assert.equal(emailsSent, 1);
+
+    if (prevLimit === undefined) delete process.env.DAILY_EMAIL_LIMIT;
+    else process.env.DAILY_EMAIL_LIMIT = prevLimit;
+});

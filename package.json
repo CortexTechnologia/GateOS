@@ -1,13 +1,14 @@
 {
   "name": "gateos-pro",
   "version": "2.0.0",
-  "main": "server.js",
+  "main": "src/server.js",
   "scripts": {
-  "start": "npx prisma migrate deploy && node src/server.js",
-  "build": "npm install && npx prisma generate"
-},
+    "start": "npx prisma migrate deploy && node src/server.js",
+    "dev": "node src/server.js",
+    "build": "npm install && npx prisma generate",
+    "test": "node --test tests"
+  },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "5.21.0",
     "axios": "^1.18.0",
     "bcryptjs": "^3.0.3",
@@ -18,14 +19,8 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.3",
     "mqtt": "^5.14.1",
-    "paho-mqtt": "^1.1.0",
-    "pg": "^8.21.0",
-    "pg-hstore": "^2.3.4",
-    "sequelize": "^6.37.7",
-    "sqlite3": "^5.1.7",
+    "nodemailer": "^6.9.16",
+    "prisma": "5.21.0",
     "xss": "^1.0.15"
-  },
-  "devDependencies": {
-    "prisma": "5.21.0"
   }
 }

@@ -4,11 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GateOS | Condomínios Seguro</title>
+    <title>GateOS | Acesso</title>
+    <link rel="manifest" href="/manifest.json">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <meta name="theme-color" content="#0f172a">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#0b0d10">
 </head>
 
 <body>
@@ -16,26 +18,36 @@
 
     <div id="auth-screen" class="screen active">
         <div class="auth-card">
-            <div class="logo-large">
-                <span class="material-icons-round">home_work</span>
-                <h1>GATE<span class="highlight">OS</span></h1>
+            <div class="auth-brand">
+                <span class="material-icons-round">lock</span>
+                <div>
+                    <h1>GateOS</h1>
+                    <span class="subtitle">Controle de acesso condominial</span>
+                </div>
             </div>
-            <div class="tabs">
-                <button class="tab-btn active" onclick="switchTab('login')">Entrar</button>
-                <button class="tab-btn" onclick="switchTab('register')">Criar Conta</button>
-            </div>
-            <form id="auth-form" onsubmit="handleAuth(event)">
-                <input type="email" id="email" placeholder="Seu E-mail" required>
-                <input type="password" id="password" placeholder="Sua Senha" required>
 
-                <div id="register-fields" style="display:none; text-align:left;">
+            <div class="tabs">
+                <button type="button" class="tab-btn active" onclick="switchTab('login')">Entrar</button>
+                <button type="button" class="tab-btn" onclick="switchTab('register')">Criar conta</button>
+            </div>
+
+            <form id="auth-form" onsubmit="handleAuth(event)">
+                <input type="email" id="email" placeholder="E-mail" autocomplete="email" required>
+                <div class="password-field">
+                    <input type="password" id="password" placeholder="Senha" autocomplete="current-password" required>
+                    <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </div>
+
+                <div id="register-fields" style="display:none;">
                     <div id="field-codigo">
-                        <label class="input-label">Código de Convite</label>
-                        <input type="text" id="accessCode" placeholder="Insira o código fornecido pelo Síndico">
+                        <label class="input-label">Código de convite</label>
+                        <input type="text" id="accessCode" placeholder="Fornecido pelo síndico" autocomplete="off">
 
                         <div class="unit-config-area">
                             <div class="toggle-row">
-                                <span>É uma Casa Única?</span>
+                                <span>Casa única?</span>
                                 <label class="switch">
                                     <input type="checkbox" id="isSingleHouse" onchange="toggleUnitFields()">
                                     <span class="slider"></span>
@@ -43,16 +55,17 @@
                             </div>
 
                             <div id="unit-details">
-                                <label class="input-label">Sua Identificação:</label>
+                                <label class="input-label">Identificação da unidade</label>
                                 <div class="segmented-control">
                                     <input type="radio" name="unitType" id="type-apto" value="apto" checked>
                                     <label for="type-apto">
-                                        <span class="material-icons-round" style="font-size:1.2rem">apartment</span>
+                                        <span class="material-icons-round" style="font-size:1rem">apartment</span>
                                         Apto
                                     </label>
                                     <input type="radio" name="unitType" id="type-casa" value="casa">
                                     <label for="type-casa">
-                                        <span class="material-icons-round" style="font-size:1.2rem">home</span> Casa
+                                        <span class="material-icons-round" style="font-size:1rem">home</span>
+                                        Casa
                                     </label>
                                 </div>
                                 <div class="input-row">
@@ -60,7 +73,7 @@
                                         <input type="text" id="unitNumber" placeholder="Nº (Ex: 503)">
                                     </div>
                                     <div class="input-group">
-                                        <input type="text" id="unitBlock" placeholder="Bloco/Torre">
+                                        <input type="text" id="unitBlock" placeholder="Bloco / Torre">
                                     </div>
                                 </div>
                             </div>
@@ -68,138 +81,228 @@
                     </div>
                 </div>
 
-                <div id="auth-alert" style="display: none; background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; color: #ef4444; padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85rem; text-align: left; line-height: 1.4;">
-                    <strong><span class="material-icons-round" style="font-size: 1rem; vertical-align: middle;">error_outline</span> Atenção:</strong>
+                <div id="auth-alert" class="alert-box">
+                    <strong>Atenção:</strong>
                     <span id="auth-alert-text"></span>
-                    <div id="auth-alert-help" style="margin-top: 8px; font-size: 0.75rem; color: #cbd5e1; display: none;"></div>
+                    <div id="auth-alert-help" class="alert-help"></div>
                 </div>
 
-                <button type="submit" id="btn-auth">ACESSAR SISTEMA</button>
+                <div class="forgot-row" id="forgot-row">
+                    <button type="button" class="link-btn" onclick="abrirModalEsqueciSenha()">Esqueci minha senha</button>
+                </div>
+
+                <button type="submit" id="btn-auth">Entrar</button>
             </form>
+
+            <div class="auth-footer-link">
+                Novo condomínio? <a href="/registro-pro.html">Cadastrar instalação</a>
+            </div>
         </div>
     </div>
 
     <div id="app-screen" class="screen">
-        
-        <div id="modal-force-pass" class="modal-overlay" style="z-index: 9999; background: rgba(15, 23, 42, 0.95);">
-            <div class="modal-content" style="text-align: center;">
+        <div id="modal-force-pass" class="modal-overlay" style="z-index: 999;">
+            <div class="modal-content" style="max-width: 400px;">
                 <div class="modal-header">
-                    <h2 style="color: var(--primary);">Segurança GateOS</h2>
+                    <h2>Alterar senha</h2>
                 </div>
                 <div class="modal-body">
-                    <p style="margin-bottom: 20px; font-size: 0.9rem;">Salve sua nova senha. Digite sua nova senha abaixo e clique em Salvar Senha.</p>
-                    <input type="password" id="new-safe-pass" placeholder="Nova Senha">
-                    <button onclick="salvarNovaSenha()" id="salvarNovaSenha-btn" class="btn-primary" style="width: 100%;">SALVAR SENHA</button>
-                    <button onclick="document.getElementById('modal-force-pass').classList.remove('active')" style="background:none; border:none; color:#94a3b8; font-size:0.8rem; margin-top:10px; cursor:pointer;">
+                    <p style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted);">
+                        Defina uma nova senha de acesso (mínimo de 6 caracteres).
+                    </p>
+                    <div class="password-field">
+                        <input type="password" id="new-safe-pass" placeholder="Nova senha">
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                    <button type="button" onclick="salvarNovaSenha()" id="salvarNovaSenha-btn" class="btn-primary" style="margin-bottom: 8px;">Salvar senha</button>
+                    <button type="button" id="cancel-pass-btn" onclick="document.getElementById('modal-force-pass').classList.remove('active')" class="btn-outline">
                         Cancelar
                     </button>
                 </div>
             </div>
         </div>
 
-        <header>
-            <div class="logo">
-                <span class="material-icons-round">domain</span>
-                <div style="display:flex; flex-direction:column; line-height:1;">
-                    <span>GATE<span class="highlight">OS</span></span>
-                    <small id="condo-name-display" style="font-size:0.7rem; color:#94a3b8; font-weight:400;">Carregando...</small>
+        <div class="app-container">
+            <header>
+                <div class="logo">
+                    <span class="material-icons-round">domain</span>
+                    <div>
+                        <span class="logo-title">GateOS</span>
+                        <small id="condo-name-display" class="logo-sub">Carregando...</small>
+                    </div>
                 </div>
-            </div>
-            <div class="header-actions">
-                <button class="icon-btn" onclick="abrirModalMinhaSenha()" title="Alterar Minha Senha">
-                    <span class="material-icons-round">vpn_key</span>
-                </button>
-                <button id="btn-engrenagem" class="icon-btn" onclick="abrirConfiguracoes()" style="display:none;" title="Administração do Condomínio">
-                    <span class="material-icons-round">settings</span>
-                </button>
-                <button class="icon-btn" onclick="logout()"><span class="material-icons-round">logout</span></button>
-            </div>
-        </header>
+                <div class="header-actions">
+                    <button type="button" class="icon-btn" onclick="abrirModalMinhaSenha()" title="Alterar minha senha">
+                        <span class="material-icons-round">vpn_key</span>
+                    </button>
+                    <button type="button" id="btn-engrenagem" class="icon-btn" onclick="abrirConfiguracoes()" style="display:none;" title="Administração do condomínio">
+                        <span class="material-icons-round">settings</span>
+                    </button>
+                    <button type="button" class="icon-btn" onclick="logout()" title="Sair">
+                        <span class="material-icons-round">logout</span>
+                    </button>
+                </div>
+            </header>
 
-        <div class="container">
-            <h3 style="color:#94a3b8; margin: 10px 0; font-size:0.9rem;">PORTÕES DISPONÍVEIS</h3>
-            <div class="devices-grid" id="devicesList">
-                </div>
+            <main>
+                <div class="section-heading">Portões disponíveis</div>
+                <div class="devices-grid" id="devicesList"></div>
+            </main>
         </div>
     </div>
 
     <div id="logs-modal" class="modal-overlay">
         <div class="modal-content">
             <div class="modal-header">
-                <h2>Histórico de Acessos</h2>
-                <button class="close-btn" onclick="toggleLogs(false)"><span class="material-icons-round">close</span></button>
+                <h2>Histórico de acessos</h2>
+                <button type="button" class="close-btn" onclick="toggleLogs(false)"><span class="material-icons-round">close</span></button>
             </div>
             <div class="modal-body">
-                <div id="logs-list" style="max-height: 300px; overflow-y: auto;"></div>
+                <div id="logs-list" style="max-height: 360px; overflow-y: auto;"></div>
             </div>
         </div>
     </div>
 
     <div id="modal-morador-senha" class="modal-overlay">
-        <div class="modal-content" style="text-align: center;">
+        <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header">
-                <h2 style="color: var(--primary);">Alterar Senha</h2>
-                <button class="close-btn" onclick="fecharModalMorador()"><span class="material-icons-round">close</span></button>
+                <h2>Alterar senha do morador</h2>
+                <button type="button" class="close-btn" onclick="fecharModalMorador()"><span class="material-icons-round">close</span></button>
             </div>
             <div class="modal-body">
-                <p id="morador-nome-modal" style="margin-bottom: 20px; font-size: 0.85rem; color:#94a3b8;"></p>
+                <p id="morador-nome-modal" style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted);"></p>
                 <input type="hidden" id="morador-id-modal">
-                <input type="password" id="nova-senha-morador" placeholder="Digite a Nova Senha (Mín. 6 chars)">
-                <button onclick="salvarSenhaMoradorAdmin()" class="btn-primary" style="width: 100%;">APLICAR NOVA SENHA</button>
+                <div class="password-field">
+                    <input type="password" id="nova-senha-morador" placeholder="Nova senha (mín. 6 caracteres)">
+                    <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </div>
+                <button type="button" onclick="salvarSenhaMoradorAdmin()" class="btn-primary">Aplicar senha</button>
             </div>
         </div>
     </div>
 
     <div id="modal-configuracoes" class="modal-overlay">
-        <div class="modal-content" style="max-width: 500px; max-height: 90vh; overflow-y: auto;">
+        <div class="modal-content">
             <div class="modal-header">
-                <h2>Administração do Condomínio</h2>
-                <button class="close-btn" onclick="fecharConfiguracoes()"><span class="material-icons-round">close</span></button>
+                <h2>Administração do condomínio</h2>
+                <button type="button" class="close-btn" onclick="fecharConfiguracoes()"><span class="material-icons-round">close</span></button>
             </div>
             <div class="modal-body">
-                
-                <div style="background: rgba(59, 130, 246, 0.05); border: 1px solid var(--primary); padding:15px; border-radius:12px; text-align:center; margin-bottom: 20px;">
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 6px; color:var(--primary); font-size:0.9rem; margin-bottom:5px; font-weight: 600;">
-                        <span class="material-icons-round" style="font-size: 1.2rem;">person_add</span> Convite de Moradores
+
+                <div class="panel-section">
+                    <div class="panel-section-title">
+                        <span class="material-icons-round">person_add</span>
+                        Convite temporário
                     </div>
-                    <h2 id="share-code" style="letter-spacing: 3px; font-size:1.6rem; color: #fff; margin: 10px 0;">------</h2>
-                    <p id="code-timer" style="font-size:0.85rem; color:#ef4444; font-weight:bold; margin-top:5px; height: 15px;"></p>
-                    <button onclick="gerarNovoConvite()" class="btn-outline" style="margin-top: 15px; padding: 10px; font-size: 0.8rem; border-color: #ef4444; color: #ef4444; width: 100%; display: flex; justify-content: center; align-items: center; gap: 5px;">
-                        <span class="material-icons-round" style="font-size: 1.1rem;">autorenew</span> GERAR CÓDIGO (15 MIN)
+                    <div id="share-code" class="invite-code-display mono">------</div>
+                    <div id="code-timer" class="invite-timer mono">Gere um código válido por 15 minutos</div>
+                    <button type="button" onclick="gerarNovoConvite()" class="btn-outline">
+                        <span class="material-icons-round" style="font-size: 1rem;">autorenew</span>
+                        Gerar novo código (15 min)
                     </button>
                 </div>
 
-                <div id="finance-panel-modal" style="margin-bottom: 20px; padding:15px; border: 1px solid #10b981; border-radius:12px; background: rgba(16, 185, 129, 0.05);">
-                    <div style="display: flex; align-items: center; gap: 6px; color:#10b981; font-size: 0.95rem; margin-top: 0; font-weight: 600;">
-                        <span class="material-icons-round" style="font-size: 1.2rem;">verified_user</span> Licença GateOS
+                <div id="finance-panel-modal" class="panel-section">
+                    <div class="panel-section-title">
+                        <span class="material-icons-round">receipt_long</span>
+                        Licença e plano
                     </div>
-                    <p style="font-size:0.8rem; color:#94a3b8; margin: 8px 0 0;">Status atual: <span id="payment-status" style="color: white; font-weight: bold;">Aguardando...</span></p>
-                    <button onclick="gerarPagamento()" class="btn-primary" style="background:#10b981; width:100%; margin-top: 15px; display: flex; justify-content: center; align-items: center; gap: 5px;">
-                        <span class="material-icons-round" style="font-size: 1.1rem;">credit_card</span> PAGAR FATURA
+                    <p style="font-size:0.84rem; color: var(--text-muted); margin-bottom: 8px;">
+                        Status: <strong id="payment-status" style="color: var(--text);">Carregando...</strong>
+                    </p>
+                    <p id="units-usage" style="font-size:0.82rem; color: var(--text-muted); margin-bottom: 12px;"></p>
+
+                    <div class="inline-form-row" style="margin-bottom: 12px;">
+                        <input type="number" id="input-qtd-unidades" min="1" placeholder="Unidades do plano">
+                        <button type="button" onclick="atualizarUnidades()" class="btn-outline">Atualizar plano</button>
+                    </div>
+
+                    <button type="button" id="btn-pagar-fatura" onclick="gerarPagamento()" class="btn-accent">
+                        <span class="material-icons-round" style="font-size: 1rem;">credit_card</span>
+                        Pagar fatura
                     </button>
                 </div>
 
-                <div style="margin-bottom: 20px; padding:15px; background: rgba(255, 255, 255, 0.02); border-radius:12px; border: 1px solid #334155;">
-                    <div style="display: flex; align-items: center; gap: 6px; color:var(--primary); font-size: 0.95rem; margin-top: 0; margin-bottom: 15px; font-weight: 600;">
-                        <span class="material-icons-round" style="font-size: 1.2rem;">router</span> Adicionar Novo Portão
+                <div class="panel-section">
+                    <div class="panel-section-title">
+                        <span class="material-icons-round">router</span>
+                        Cadastrar ou atualizar portão
                     </div>
-                    <input type="text" id="devName" placeholder="Nome (Ex: Garagem)" style="width:100%; margin-bottom:10px;">
-                    <input type="text" id="devSN" placeholder="Serial (MAC Address)" style="width:100%; margin-bottom:10px;">
-                    <input type="password" id="devCode" placeholder="Senha de Pareamento" style="width:100%; margin-bottom:15px;">
-                    <button onclick="adicionarDevice()" class="btn-primary" style="width:100%; display: flex; justify-content: center; align-items: center; gap: 5px;">
-                        <span class="material-icons-round" style="font-size: 1.1rem;">add_circle</span> CADASTRAR PORTÃO
-                    </button>
+                    <input type="text" id="devName" placeholder="Nome (Ex: Garagem)">
+                    <input type="text" id="devSN" placeholder="Serial (MAC Address)">
+                    <div class="password-field">
+                        <input type="password" id="devCode" placeholder="Senha de pareamento">
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                    <button type="button" onclick="adicionarDevice()" class="btn-primary">Salvar dispositivo</button>
                 </div>
 
-                <div id="admin-panel-modal" style="padding:15px; background: rgba(59, 130, 246, 0.05); border-radius:12px; border: 1px solid var(--primary);">
-                    <div style="display: flex; align-items: center; gap: 6px; color:var(--primary); font-size: 0.95rem; margin-top:0; font-weight: 600;">
-                        <span class="material-icons-round" style="font-size: 1.2rem;">manage_accounts</span> Gestão de Moradores
+                <div id="admin-panel-modal" class="panel-section">
+                    <div class="panel-section-title">
+                        <span class="material-icons-round">manage_accounts</span>
+                        Moradores cadastrados
                     </div>
-                    <div id="moradores-list" style="margin-top: 10px; max-height: 200px; overflow-y: auto;">
-                        <p style="color:#64748b; font-size: 0.85rem;">Carregando...</p>
+                    <div id="moradores-list" style="max-height: 220px; overflow-y: auto;">
+                        <p style="color: var(--text-subtle); font-size: 0.84rem;">Carregando...</p>
                     </div>
                 </div>
 
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Esqueci Minha Senha -->
+    <div id="modal-forgot-pass" class="modal-overlay" style="z-index: 950;">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header">
+                <h2>Recuperar senha</h2>
+                <button type="button" class="close-btn" onclick="fecharModalEsqueciSenha()"><span class="material-icons-round">close</span></button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted); line-height: 1.5;">
+                    Informe o e-mail da sua conta. Enviaremos um link válido por 15 minutos para redefinir sua senha.
+                </p>
+                <form onsubmit="solicitarRecuperacaoSenha(event)">
+                    <input type="email" id="forgot-email" placeholder="Seu e-mail cadastrado" autocomplete="email" required>
+                    <button type="submit" id="btn-forgot-submit" class="btn-primary" style="margin-bottom: 8px;">Enviar link</button>
+                    <button type="button" onclick="fecharModalEsqueciSenha()" class="btn-outline">Cancelar</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Redefinir Senha (via link do e-mail) -->
+    <div id="modal-reset-pass" class="modal-overlay" style="z-index: 960;">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header">
+                <h2>Definir nova senha</h2>
+                <button type="button" class="close-btn" onclick="fecharModalResetSenha()"><span class="material-icons-round">close</span></button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted);">
+                    Digite e confirme sua nova senha de acesso (mínimo de 6 caracteres).
+                </p>
+                <form onsubmit="confirmarResetSenha(event)">
+                    <div class="password-field">
+                        <input type="password" id="reset-new-pass" placeholder="Nova senha" minlength="6" autocomplete="new-password" required>
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                    <div class="password-field">
+                        <input type="password" id="reset-confirm-pass" placeholder="Confirmar nova senha" minlength="6" autocomplete="new-password" required>
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                    <button type="submit" id="btn-reset-submit" class="btn-primary">Salvar nova senha</button>
+                </form>
             </div>
         </div>
     </div>
