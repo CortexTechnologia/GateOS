@@ -65,8 +65,17 @@ body {
 .auth-brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     margin-bottom: 24px;
+}
+
+.brand-logo-img {
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    object-fit: cover;
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
 }
 
 .auth-brand .material-icons-round {

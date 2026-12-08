@@ -1,9 +1,10 @@
-const CACHE_NAME = 'gateos-v3';
+const CACHE_NAME = 'gateos-v4';
 const ASSETS_TO_CACHE = [
   '/login.html',
   '/style.css',
   '/app.js',
-  '/manifest.json'
+  '/manifest.json',
+  '/images/gateos-logo.jpg'
 ];
 
 self.addEventListener('install', (event) => {
