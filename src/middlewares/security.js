@@ -37,15 +37,6 @@ const emailLimiter = rateLimit({
 });
 
 // Limite por usuário autenticado para acionamento do portão via MQTT
-const gateActionLimiter = rateLimit({
-    windowMs: 60 * 1000, // 1 minuto
-    max: 20,
-    keyGenerator: (req) => (req.user && req.user.id ? `user:${req.user.id}` : req.ip),
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Muitos acionamentos seguidos. Aguarde alguns segundos.' }
-});
-
 const paymentLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
     max: 15,
