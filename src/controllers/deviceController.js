@@ -1,6 +1,8 @@
 const prisma = require('../config/prisma');
 const { mqttClient } = require('../config/mqtt');
 
+const SERIAL_REGEX = /^[A-Z0-9:-]{3,32}$/;
+
 exports.listarDispositivos = async (req, res) => {
     try {
         if (!req.user.condominioId) {
@@ -31,6 +33,9 @@ exports.cadastrarDispositivo = async (req, res) => {
 
     if (!serialNumber || !nomeAmigavel) {
         return res.status(400).json({ error: 'Informe o nome e o serial do dispositivo.' });
+    }
+    if (!SERIAL_REGEX.test(serialNumber)) {
+        return res.status(400).json({ error: 'Serial inválido. Use apenas letras, números, ":" ou "-".' });
     }
 
     try {
@@ -63,7 +68,10 @@ exports.cadastrarDispositivo = async (req, res) => {
 };
 
 exports.abrirPortao = async (req, res) => {
-    const sn = typeof req.params.sn === 'string' ? req.params.sn.trim() : '';
+    const sn = typeof req.params.sn === 'string' ? req.params.sn.trim().toUpperCase() : '';
+    if (!SERIAL_REGEX.test(sn)) {
+        return res.status(400).json({ error: 'Serial inválido.' });
+    }
     try {
         const device = await prisma.device.findFirst({
             where: { serialNumber: sn, condominioId: req.user.condominioId }
@@ -88,7 +96,10 @@ exports.abrirPortao = async (req, res) => {
 };
 
 exports.verLogs = async (req, res) => {
-    const sn = typeof req.params.sn === 'string' ? req.params.sn.trim() : '';
+    const sn = typeof req.params.sn === 'string' ? req.params.sn.trim().toUpperCase() : '';
+    if (!SERIAL_REGEX.test(sn)) {
+        return res.status(400).json({ error: 'Serial inválido.' });
+    }
     try {
         const device = await prisma.device.findFirst({
             where: { serialNumber: sn, condominioId: req.user.condominioId }

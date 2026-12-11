@@ -63,6 +63,12 @@ function normalizeEmail(email) {
     return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
+function safeEqualString(a, b) {
+    const hashA = crypto.createHash('sha256').update(String(a)).digest();
+    const hashB = crypto.createHash('sha256').update(String(b)).digest();
+    return crypto.timingSafeEqual(hashA, hashB);
+}
+
 function getResetSecret(user) {
     return `${getJwtSecret()}:pwd-reset:${user.password}`;
 }
@@ -273,7 +279,7 @@ exports.superLogin = (req, res) => {
         return res.status(503).json({ error: 'Acesso master não configurado no servidor.' });
     }
 
-    if (email === masterEmail && typeof password === 'string' && password === masterPass) {
+    if (email === masterEmail && typeof password === 'string' && safeEqualString(password, masterPass)) {
         const token = jwt.sign(
             { id: 'cortex-master', email, role: 'superadmin' },
             getJwtSecret(),

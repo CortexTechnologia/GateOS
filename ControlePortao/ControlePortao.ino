@@ -31,7 +31,7 @@ String app_key_str = "";
 String app_secret_str = "";
 String sinric_id_str = "";
 String device_code_str = "";
-String URL_SITE = "https://gateos.onrender.com";
+String URL_SITE = "https://gateos.com.br";
 
 bool emModoConfig = false;
 String macAddress = "";
@@ -55,7 +55,7 @@ void verificarHardReset() {
   int resetCount = EEPROM.read(0);
   if (resetCount == 255) resetCount = 0;
   
-  if (resetCount >= 2) {
+  if (resetCount >= 4) {
     Serial.println("\n[RESET] Formatacao de Fabrica Solicitada!");
     EEPROM.write(0, 0); 
     EEPROM.commit();
@@ -281,7 +281,7 @@ void setupPortalCativo() {
       String htmlSucesso = R"rawliteral(
         <html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
         <style>body{background:#0f172a;color:white;font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;text-align:center}.card{background:#1e293b;padding:30px 40px;border-radius:16px}.btn{display:inline-block;margin-top:20px;padding:12px 24px;background:#3b82f6;color:white;text-decoration:none;border-radius:8px;font-weight:600}</style>
-        </head><body><div class='card'><h1 style='color:#10b981;margin-top:0'>Salvo!</h1><p style='color:#94a3b8'>Placa reiniciando...</p><a href="https://gateos.onrender.com/login.html" class="btn">Acessar Sistema</a></div></body></html>
+        </head><body><div class='card'><h1 style='color:#10b981;margin-top:0'>Salvo!</h1><p style='color:#94a3b8'>Placa reiniciando...</p><a href="https://gateos.com.br/login.html" class="btn">Acessar Sistema</a></div></body></html>
       )rawliteral";
 
       server.send(200, "text/html; charset=utf-8", htmlSucesso);

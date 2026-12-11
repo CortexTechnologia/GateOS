@@ -302,3 +302,101 @@ test('authController: forgotPassword aplica cooldown por e-mail e respeita DAILY
     if (prevLimit === undefined) delete process.env.DAILY_EMAIL_LIMIT;
     else process.env.DAILY_EMAIL_LIMIT = prevLimit;
 });
+
+test('auth middleware: requirePasswordChanged e checkNotSuspended aplicam bloqueios no backend', async () => {
+    const auth = loadWithMocks(path.resolve('src/middlewares/auth.js'), {
+        dotenv: { config: () => ({}) },
+        jsonwebtoken: { verify: () => ({}) },
+        '../config/prisma': {
+            condominio: {
+                findUnique: async ({ where }) => ({
+                    statusPagamento: where.id === 'condo-susp' ? 'SUSPENSO' : 'PENDENTE'
+                })
+            }
+        }
+    });
+
+    const resMustChange = createMockRes();
+    let next1 = false;
+    auth.requirePasswordChanged({ user: { mustChangePassword: true } }, resMustChange, () => { next1 = true; });
+    assert.equal(next1, false);
+    assert.equal(resMustChange.statusCode, 403);
+
+    const resSusp = createMockRes();
+    let next2 = false;
+    await auth.checkNotSuspended({ user: { condominioId: 'condo-susp' } }, resSusp, () => { next2 = true; });
+    assert.equal(next2, false);
+    assert.equal(resSusp.statusCode, 403);
+
+    const resPend = createMockRes();
+    let next3 = false;
+    await auth.checkNotSuspended({ user: { condominioId: 'condo-pend' } }, resPend, () => { next3 = true; });
+    assert.equal(next3, true);
+});
+
+test('deviceController: bloqueia MQTT topic injection no serial e mantém payload compatível', async () => {
+    let published = null;
+    const deviceController = loadWithMocks(path.resolve('src/controllers/deviceController.js'), {
+        '../config/prisma': {
+            device: {
+                findFirst: async () => ({ serialNumber: 'AA:BB:CC:DD:EE:FF', securityCode: '1234' })
+            },
+            log: { create: async () => ({}) }
+        },
+        '../config/mqtt': {
+            mqttClient: {
+                connected: true,
+                publish: (topic, msg) => { published = { topic, msg }; }
+            }
+        }
+    });
+
+    for (const badSn of ['AA:BB/cmd', 'SN+1', 'SN#', 'ab']) {
+        const resBad = createMockRes();
+        await deviceController.cadastrarDispositivo(
+            { body: { nomeAmigavel: 'Portão', serialNumber: badSn }, user: { condominioId: 'c1' } },
+            resBad
+        );
+        assert.equal(resBad.statusCode, 400);
+    }
+
+    const resOpen = createMockRes();
+    await deviceController.abrirPortao(
+        { params: { sn: 'aa:bb:cc:dd:ee:ff' }, user: { id: 'u1', condominioId: 'c1' } },
+        resOpen
+    );
+    assert.equal(resOpen.statusCode, 200);
+    assert.deepEqual(published, {
+        topic: 'gate/AA:BB:CC:DD:EE:FF/cmd',
+        msg: '1234:ABRIR_PORTAO_AGORA'
+    });
+});
+
+test('authController: superLogin valida credenciais com timingSafeEqual', () => {
+    const prevEmail = process.env.SUPER_ADMIN_EMAIL;
+    const prevPass = process.env.SUPER_ADMIN_PASS;
+    process.env.SUPER_ADMIN_EMAIL = 'master@gateos.com.br';
+    process.env.SUPER_ADMIN_PASS = 'SenhaMasterForte!123';
+
+    const authController = loadWithMocks(path.resolve('src/controllers/authController.js'), {
+        bcryptjs: { hash: async (p) => p, compare: async () => true },
+        jsonwebtoken: { sign: () => 'jwt-master' },
+        '../config/prisma': {},
+        '../middlewares/auth': { getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars' },
+        '../services/emailService': {}
+    });
+
+    const resFail = createMockRes();
+    authController.superLogin({ body: { email: 'master@gateos.com.br', password: 'errada' } }, resFail);
+    assert.equal(resFail.statusCode, 401);
+
+    const resOk = createMockRes();
+    authController.superLogin({ body: { email: 'master@gateos.com.br', password: 'SenhaMasterForte!123' } }, resOk);
+    assert.equal(resOk.statusCode, 200);
+    assert.equal(resOk.body.token, 'jwt-master');
+
+    if (prevEmail === undefined) delete process.env.SUPER_ADMIN_EMAIL;
+    else process.env.SUPER_ADMIN_EMAIL = prevEmail;
+    if (prevPass === undefined) delete process.env.SUPER_ADMIN_PASS;
+    else process.env.SUPER_ADMIN_PASS = prevPass;
+});

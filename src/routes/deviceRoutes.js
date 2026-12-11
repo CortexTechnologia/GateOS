@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const deviceController = require('../controllers/deviceController');
-const { authenticate, isAdmin, checkSubscription } = require('../middlewares/auth');
+const { authenticate, requirePasswordChanged, checkNotSuspended, isAdmin, checkSubscription } = require('../middlewares/auth');
 const { gateActionLimiter } = require('../middlewares/security');
 
-router.use(authenticate);
+router.use(authenticate, requirePasswordChanged, checkNotSuspended);
 
 router.get('/', deviceController.listarDispositivos);
 router.post('/', isAdmin, deviceController.cadastrarDispositivo);

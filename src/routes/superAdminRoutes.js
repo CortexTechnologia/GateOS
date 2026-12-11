@@ -98,8 +98,8 @@ router.post('/condominios', async (req, res) => {
 
         res.status(201).json({ message: 'Cliente provisionado!', accessCode: code });
     } catch (e) {
-        console.error(e);
-        res.status(400).json({ error: e.message || 'Erro ao provisionar cliente.' });
+        console.error('Erro ao provisionar cliente:', e);
+        res.status(400).json({ error: 'Erro ao provisionar cliente. Verifique os dados.' });
     }
 });
 

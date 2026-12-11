@@ -29,7 +29,7 @@ const authenticate = async (req, res, next) => {
 
         const user = await prisma.user.findUnique({
             where: { id: decoded.id },
-            select: { id: true, email: true, role: true, condominioId: true }
+            select: { id: true, email: true, role: true, condominioId: true, mustChangePassword: true }
         });
 
         if (!user) {
@@ -40,6 +40,34 @@ const authenticate = async (req, res, next) => {
         next();
     } catch (err) {
         return res.status(401).json({ error: 'Sessão expirada ou token inválido.' });
+    }
+};
+
+const requirePasswordChanged = (req, res, next) => {
+    if (req.user && req.user.mustChangePassword) {
+        return res.status(403).json({ error: 'Altere sua senha provisória antes de acessar o sistema.' });
+    }
+    next();
+};
+
+const checkNotSuspended = async (req, res, next) => {
+    try {
+        if (!req.user || !req.user.condominioId) {
+            return res.status(403).json({ error: 'Usuário não vinculado a um condomínio.' });
+        }
+
+        const condo = await prisma.condominio.findUnique({
+            where: { id: req.user.condominioId },
+            select: { statusPagamento: true }
+        });
+
+        if (!condo) return res.status(403).json({ error: 'Condomínio inválido.' });
+        if (condo.statusPagamento === 'SUSPENSO') {
+            return res.status(403).json({ error: 'Acesso suspenso pela administração.' });
+        }
+        next();
+    } catch (err) {
+        return res.status(500).json({ error: 'Erro ao verificar status do condomínio.' });
     }
 };
 
@@ -91,4 +119,12 @@ const checkSubscription = async (req, res, next) => {
     }
 };
 
-module.exports = { authenticate, isAdmin, isSuperAdmin, getJwtSecret, checkSubscription };
+module.exports = {
+    authenticate,
+    requirePasswordChanged,
+    checkNotSuspended,
+    isAdmin,
+    isSuperAdmin,
+    getJwtSecret,
+    checkSubscription
+};

@@ -3,11 +3,11 @@ const router = express.Router();
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const prisma = require('../config/prisma');
-const { authenticate, isAdmin } = require('../middlewares/auth');
+const { authenticate, requirePasswordChanged, checkNotSuspended, isAdmin } = require('../middlewares/auth');
 const asaasService = require('../services/asaasService');
 const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
-router.use(authenticate, isAdmin);
+router.use(authenticate, isAdmin, requirePasswordChanged, checkNotSuspended);
 
 router.get('/info', async (req, res) => {
     try {
@@ -98,7 +98,7 @@ router.put('/atualizar-unidades', async (req, res) => {
         res.json({ message: 'Plano atualizado com sucesso!', unidades: novaQuantidade });
     } catch (e) {
         console.error('Erro ao atualizar unidades:', e);
-        res.status(500).json({ error: e.message || 'Erro ao atualizar dados do condomínio.' });
+        res.status(500).json({ error: 'Erro ao atualizar dados do condomínio.' });
     }
 });
 

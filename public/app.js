@@ -607,6 +607,7 @@ async function salvarNovaSenha() {
             if (cancelBtn) cancelBtn.style.display = 'inline-flex';
             document.getElementById('modal-force-pass').classList.remove('active');
             showToast('Senha atualizada com sucesso!', 'success');
+            mostrarApp();
         } else {
             const data = await res.json().catch(() => ({}));
             showToast(data.error || 'Erro ao atualizar a senha.', 'error');

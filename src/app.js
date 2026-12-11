@@ -23,10 +23,11 @@ const corsOptions = {
         if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
             return callback(null, true);
         }
-        if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
-            return callback(null, true);
+        if (allowedOrigins.length > 0) {
+            return callback(null, allowedOrigins.includes(origin));
         }
-        return callback(null, false);
+        // Em produção sem FRONTEND_URL configurado, bloqueia origens cross-origin
+        return callback(null, process.env.NODE_ENV !== 'production');
     }
 };
 
