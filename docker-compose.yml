@@ -20,6 +20,21 @@ services:
       timeout: 5s
       retries: 10
 
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: gateos-mosquitto
+    restart: unless-stopped
+    ports:
+      # Expor APENAS a porta 8883 (TLS). A porta 1883 fica isolada na rede interna do Docker.
+      - "8883:8883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/certs:/mosquitto/certs:ro
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    security_opt:
+      - no-new-privileges:true
+
   app:
     build: .
     container_name: gateos-app
@@ -27,14 +42,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mosquitto:
+        condition: service_started
     ports:
       # Porta no host alterada para 3005 (somente localhost) para não conflitar com outro sistema na 3000
       - "127.0.0.1:${APP_PORT:-3005}:3000"
+    volumes:
+      - ./firmware:/app/firmware:ro
     env_file:
       - .env
     environment:
       PORT: 3000
       NODE_OPTIONS: "--max-old-space-size=256"
+      # Conecta ao Mosquitto interno pela rede Docker (sem expor 1883 no host)
+      MQTT_URL: mqtt://mosquitto:1883
       # Aponta para o Postgres containerizado acima pela rede interna do Docker (db:5432).
       # Caso prefira usar um banco externo (Neon/Supabase) definido no .env, remova as 2 linhas abaixo:
       DATABASE_URL: postgresql://${POSTGRES_USER:-gateos}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:-gateos}?schema=public
@@ -50,3 +71,5 @@ services:
 
 volumes:
   pgdata:
+  mosquitto_data:
+  mosquitto_log:

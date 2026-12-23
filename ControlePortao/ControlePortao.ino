@@ -13,15 +13,19 @@
 #include <SinricProGarageDoor.h>
 #include <PubSubClient.h>
 #include <WiFiClientSecure.h>
+#include <ESP8266HTTPClient.h>
+#include <ESP8266httpUpdate.h>
 #include <time.h>
 
 // IMPORTAÇÃO DAS CREDENCIAIS SEGURAS E PORTAL HTML
 #include "secrets.h"
 #include "portal_html.h"
 
-// --- CONFIGURAÇÕES DE HARDWARE ---
+// --- CONFIGURAÇÕES DE HARDWARE E OTA ---
 #define PINO_RELE 3        
 #define BAUD_RATE 115200
+#define FIRMWARE_VERSION "2.1.0"
+#define URL_FIRMWARE "https://gateos.com.br/ota/firmware.bin.gz"
 
 // --- VARIÁVEIS GLOBAIS DE MEMÓRIA ---
 String ssid_str = "";
@@ -34,8 +38,11 @@ String device_code_str = "";
 String URL_SITE = "https://gateos.com.br";
 
 bool emModoConfig = false;
+bool otaPendente = false;
+String erroOtaPendente = "";
 String macAddress = "";
 String mqtt_topic_abrir = "";
+String mqtt_topic_status = "";
 String opcoesWifi = "";
 
 // --- OBJETOS DE REDE ---
@@ -106,16 +113,72 @@ void iniciarModoCasa() {
 }
 
 // ==========================================
-// 4. MODO CONDOMÍNIO (MQTT)
+// 4. MODO CONDOMÍNIO (MQTT + OTA)
 // ==========================================
+void realizarUpdateFirmware() {
+  Serial.println("\n[OTA] Iniciando atualização de firmware...");
+  if (mqttClient.connected() && mqtt_topic_status.length() > 0) {
+    mqttClient.publish(mqtt_topic_status.c_str(), "ATUALIZANDO_FIRMWARE", true);
+    mqttClient.loop();
+    delay(250);
+  }
+
+  // Libera RAM da sessão TLS do MQTT antes de abrir a conexão HTTPS do OTA
+  mqttClient.disconnect();
+  espClient.stop();
+  delay(200);
+
+  WiFiClientSecure clientOTA;
+  if (!mqttRootCert) {
+    mqttRootCert = new BearSSL::X509List(HIVEMQ_CERT_CA);
+  }
+  clientOTA.setTrustAnchors(mqttRootCert);
+  clientOTA.setBufferSizes(1024, 512);
+
+  HTTPClient httpOTA;
+  httpOTA.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!httpOTA.begin(clientOTA, URL_FIRMWARE)) {
+    Serial.println("[OTA] Falha ao iniciar cliente HTTPS.");
+    erroOtaPendente = "ERRO_OTA: Falha ao iniciar HTTPS";
+    return;
+  }
+  httpOTA.addHeader("X-OTA-Token", OTA_TOKEN);
+
+  t_httpUpdate_return ret = ESPhttpUpdate.update(httpOTA, FIRMWARE_VERSION);
+  httpOTA.end();
+
+  switch (ret) {
+    case HTTP_UPDATE_FAILED: {
+      String errMsg = ESPhttpUpdate.getLastErrorString();
+      Serial.printf("[OTA] Falha (%d): %s\n", ESPhttpUpdate.getLastError(), errMsg.c_str());
+      erroOtaPendente = "ERRO_OTA: " + errMsg;
+      if (erroOtaPendente.length() > 110) {
+        erroOtaPendente = erroOtaPendente.substring(0, 110);
+      }
+      break;
+    }
+    case HTTP_UPDATE_NO_UPDATES:
+      Serial.println("[OTA] Nenhuma atualização disponível.");
+      erroOtaPendente = "ONLINE - v" FIRMWARE_VERSION " (sem update)";
+      break;
+    case HTTP_UPDATE_OK:
+      Serial.println("[OTA] Atualização concluída! Reiniciando...");
+      break;
+  }
+}
+
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String msg;
-  for (int i = 0; i < length; i++) msg += (char)payload[i];
-  String comandoEsperado = device_code_str + ":ABRIR_PORTAO_AGORA";
+  for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
+  String comandoAbrir = device_code_str + ":ABRIR_PORTAO_AGORA";
+  String comandoOta = device_code_str + ":ATUALIZAR_FIRMWARE";
   
-  if (msg == comandoEsperado) {
+  if (msg == comandoAbrir) {
     Serial.println("[MQTT] Comando AUTORIZADO pelo painel! ABRINDO PORTÃO.");
     pulsarPortao();
+  } else if (msg == comandoOta) {
+    Serial.println("[MQTT] Comando OTA AUTORIZADO! Agendando atualização...");
+    otaPendente = true;
   } else {
     Serial.println("[MQTT] ALERTA: Tentativa de acesso bloqueada. Payload: " + msg);
   }
@@ -135,7 +198,7 @@ void sincronizarRelogioNTP() {
 }
 
 void iniciarModoCondominio() {
-  Serial.println("[MODO] HiveMQ (Condominio)");
+  Serial.println("[MODO] GateOS MQTT (Condominio) - v" FIRMWARE_VERSION);
   sincronizarRelogioNTP();
   if (!mqttRootCert) {
     mqttRootCert = new BearSSL::X509List(HIVEMQ_CERT_CA);
@@ -144,6 +207,7 @@ void iniciarModoCondominio() {
   mqttClient.setServer(MQTT_HOST, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
   mqtt_topic_abrir = "gate/" + macAddress + "/cmd";
+  mqtt_topic_status = "gate/" + macAddress + "/status";
 }
 
 unsigned long lastMqttAttempt = 0;
@@ -164,13 +228,17 @@ void gerenciarMQTT() {
     unsigned long agora = millis();
     if (agora - lastMqttAttempt >= 3000) {
       lastMqttAttempt = agora;
-      Serial.print("[MQTT] Conectando ao HiveMQ... ");
+      Serial.print("[MQTT] Conectando ao Broker GateOS... ");
       String clientId = "GateOS_Pro_" + macAddress;
-      String topicoStatus = "gate/" + macAddress + "/status";
-      if (mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, topicoStatus.c_str(), 0, true, "OFFLINE")) {
+      if (mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, mqtt_topic_status.c_str(), 0, true, "OFFLINE")) {
         Serial.println("Conectado!");
         mqttClient.subscribe(mqtt_topic_abrir.c_str());
-        mqttClient.publish(topicoStatus.c_str(), "ONLINE - Sistema Operacional", true);
+        if (erroOtaPendente.length() > 0) {
+          mqttClient.publish(mqtt_topic_status.c_str(), erroOtaPendente.c_str(), true);
+          erroOtaPendente = "";
+        } else {
+          mqttClient.publish(mqtt_topic_status.c_str(), "ONLINE - v" FIRMWARE_VERSION, true);
+        }
       } else {
         Serial.print("Falha, rc=");
         Serial.print(mqttClient.state());
@@ -349,7 +417,14 @@ void loop() {
     dnsServer.processNextRequest();
     server.handleClient();
   } else {
-    if (modo_uso_str == "casa") SinricPro.handle();
-    else if (modo_uso_str == "condo") gerenciarMQTT();
+    if (modo_uso_str == "casa") {
+      SinricPro.handle();
+    } else if (modo_uso_str == "condo") {
+      if (otaPendente) {
+        otaPendente = false;
+        realizarUpdateFirmware();
+      }
+      gerenciarMQTT();
+    }
   }
 }

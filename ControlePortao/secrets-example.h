@@ -7,16 +7,19 @@
 #ifndef SECRETS_H
 #define SECRETS_H
 
-// --- CREDENCIAIS HIVEMQ (MQTT) ---
-const char* MQTT_HOST = "seu-cluster.s1.eu.hivemq.cloud";
+// --- CREDENCIAIS MQTT (Mosquitto Próprio com TLS Let's Encrypt) ---
+const char* MQTT_HOST = "mqtt.gateos.com.br";
 const int   MQTT_PORT = 8883;
-const char* MQTT_USER = "seu_usuario_mqtt";
-const char* MQTT_PASS = "sua_senha_mqtt";
+const char* MQTT_USER = "gateos_device";
+const char* MQTT_PASS = "sua_senha_gateos_device";
 
 // --- SEGURANÇA DO DISPOSITIVO ---
 const char* DEVICE_CODE_DEFAULT = "1234";
 
-// --- CERTIFICADO SSL (ISRG Root X1 - Usado pela HiveMQ Cloud) ---
+// --- TOKEN DE DOWNLOAD OTA (mesmo valor de OTA_DOWNLOAD_TOKEN no .env da VPS) ---
+const char* OTA_TOKEN = "seu_token_ota_aqui";
+
+// --- CERTIFICADO SSL (ISRG Root X1 - Compatível com Let's Encrypt) ---
 const char* HIVEMQ_CERT_CA = \
 "-----BEGIN CERTIFICATE-----\n" \
 "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\n" \

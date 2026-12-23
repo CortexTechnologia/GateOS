@@ -4,5 +4,14 @@ database.sqlite
 ControlePortaoTeste/
 ControlePortaoProducao
 ControlePortao/secrets.h
+ControlePortao/build/
+firmware/*.bin
+firmware/*.bin.gz
+mosquitto/config/passwd
+mosquitto/certs/
+mosquitto/data/
+mosquitto/log/
+*.pem
+*.key
 /src/generated/prisma
 pgdata

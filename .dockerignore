@@ -3,4 +3,6 @@ npm-debug.log
 .env
 pgdata
 ControlePortao
+firmware
+mosquitto
 tests

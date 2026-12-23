@@ -9,6 +9,7 @@ const deviceRoutes = require('./routes/deviceRoutes');
 const superAdminRoutes = require('./routes/superAdminRoutes');
 const condominioRoutes = require('./routes/condominioRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
+const otaRoutes = require('./routes/otaRoutes');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -64,6 +65,7 @@ app.use('/devices', limiter, deviceRoutes);
 app.use('/cortex-api', limiter, superAdminRoutes);
 app.use('/condominio', limiter, condominioRoutes);
 app.use('/financeiro', limiter, paymentRoutes);
+app.use('/ota', limiter, otaRoutes);
 
 app.get('/', (req, res) => {
     res.redirect('/home.html');

@@ -3,10 +3,12 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const prisma = require('../config/prisma');
+const { mqttClient } = require('../config/mqtt');
 const { authenticate, isSuperAdmin } = require('../middlewares/auth');
 const asaasService = require('../services/asaasService');
 
 const STATUS_VALIDOS = new Set(['TRIAL', 'EM_DIA', 'PENDENTE', 'SUSPENSO']);
+const SERIAL_REGEX = /^[A-Z0-9:-]{3,32}$/;
 const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
 router.use(authenticate, isSuperAdmin);
@@ -157,6 +159,32 @@ router.put('/condominios/:id', async (req, res) => {
     } catch (e) {
         console.error('Erro ao atualizar condomínio:', e);
         res.status(500).json({ error: 'Erro interno ao salvar edição.' });
+    }
+});
+
+router.post('/devices/:sn/ota', async (req, res) => {
+    const sn = typeof req.params.sn === 'string' ? req.params.sn.trim().toUpperCase() : '';
+    if (!SERIAL_REGEX.test(sn)) {
+        return res.status(400).json({ error: 'Serial inválido.' });
+    }
+
+    try {
+        const device = await prisma.device.findUnique({ where: { serialNumber: sn } });
+        if (!device) {
+            return res.status(404).json({ error: 'Dispositivo não encontrado.' });
+        }
+
+        if (!mqttClient.connected) {
+            return res.status(503).json({ error: 'Broker MQTT indisponível no momento.' });
+        }
+
+        const payload = `${device.securityCode}:ATUALIZAR_FIRMWARE`;
+        mqttClient.publish(`gate/${sn}/cmd`, payload);
+
+        res.json({ message: `Comando OTA enviado para ${sn}.` });
+    } catch (e) {
+        console.error('Erro ao enviar OTA:', e);
+        res.status(500).json({ error: 'Erro interno ao disparar atualização OTA.' });
     }
 });
 

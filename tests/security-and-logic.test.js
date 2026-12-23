@@ -400,3 +400,64 @@ test('authController: superLogin valida credenciais com timingSafeEqual', () => 
     if (prevPass === undefined) delete process.env.SUPER_ADMIN_PASS;
     else process.env.SUPER_ADMIN_PASS = prevPass;
 });
+
+test('otaRoutes: bloqueia sem X-OTA-Token e serve .bin.gz bruto sem Content-Encoding', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const zlib = require('zlib');
+    const { handleFirmwareDownload } = require(path.resolve('src/routes/otaRoutes.js'));
+
+    const prevToken = process.env.OTA_DOWNLOAD_TOKEN;
+    const prevPath = process.env.OTA_FIRMWARE_PATH;
+    const tmpGz = path.join(os.tmpdir(), `gateos-test-fw-${Date.now()}.bin.gz`);
+    const sampleGz = zlib.gzipSync(Buffer.from('GATEOS_FAKE_FIRMWARE'), { level: 9 });
+    fs.writeFileSync(tmpGz, sampleGz);
+
+    process.env.OTA_DOWNLOAD_TOKEN = 'token-ota-teste-super-seguro';
+    process.env.OTA_FIRMWARE_PATH = tmpGz;
+
+    try {
+        const makeRes = () => {
+            const headers = {};
+            return {
+                statusCode: 200,
+                headers,
+                body: null,
+                ended: false,
+                setHeader(k, v) { headers[k.toLowerCase()] = v; },
+                removeHeader(k) { delete headers[k.toLowerCase()]; },
+                status(code) { this.statusCode = code; return this; },
+                json(payload) { this.body = payload; return this; },
+                end() { this.ended = true; return this; }
+            };
+        };
+
+        // Sem token -> 401
+        const resNoToken = makeRes();
+        await handleFirmwareDownload({ method: 'HEAD', get: () => '' }, resNoToken);
+        assert.equal(resNoToken.statusCode, 401);
+
+        // Token errado -> 401
+        const resBadToken = makeRes();
+        await handleFirmwareDownload({ method: 'HEAD', get: () => 'token-errado' }, resBadToken);
+        assert.equal(resBadToken.statusCode, 401);
+
+        // Token válido (HEAD) -> 200, octet-stream e SEM Content-Encoding
+        const resOk = makeRes();
+        await handleFirmwareDownload(
+            { method: 'HEAD', get: (h) => (h.toLowerCase() === 'x-ota-token' ? 'token-ota-teste-super-seguro' : '') },
+            resOk
+        );
+        assert.equal(resOk.statusCode, 200);
+        assert.equal(resOk.headers['content-type'], 'application/octet-stream');
+        assert.equal(resOk.headers['content-length'], String(sampleGz.length));
+        assert.equal(resOk.headers['content-encoding'], undefined);
+        assert.equal(resOk.ended, true);
+    } finally {
+        fs.rmSync(tmpGz, { force: true });
+        if (prevToken === undefined) delete process.env.OTA_DOWNLOAD_TOKEN;
+        else process.env.OTA_DOWNLOAD_TOKEN = prevToken;
+        if (prevPath === undefined) delete process.env.OTA_FIRMWARE_PATH;
+        else process.env.OTA_FIRMWARE_PATH = prevPath;
+    }
+});

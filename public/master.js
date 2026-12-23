@@ -481,12 +481,25 @@ function abrirModalDetalhes(id) {
             left.className = 'mono small text-white';
             left.textContent = dev.serialNumber;
 
+            const rightWrap = document.createElement('div');
+            rightWrap.className = 'd-flex align-items-center gap-2';
+
             const right = document.createElement('span');
             right.className = 'status-pill';
             right.innerHTML = `<span class="status-dot" style="background:${online ? '#10b981' : '#dc2626'};"></span>${escapeHTML(dev.statusUltimo || 'OFFLINE')}`;
 
+            const otaBtn = document.createElement('button');
+            otaBtn.type = 'button';
+            otaBtn.className = 'action-btn';
+            otaBtn.title = 'Atualizar firmware (OTA)';
+            otaBtn.innerHTML = '<i class="bi bi-cloud-arrow-down me-1"></i>OTA';
+            otaBtn.addEventListener('click', () => dispararOtaDispositivo(dev.serialNumber, otaBtn));
+
+            rightWrap.appendChild(right);
+            rightWrap.appendChild(otaBtn);
+
             item.appendChild(left);
-            item.appendChild(right);
+            item.appendChild(rightWrap);
             listEl.appendChild(item);
         });
     }
@@ -545,5 +558,36 @@ async function executarAlternarSuspensao() {
     } finally {
         btn.disabled = false;
         pendingStatusAction = null;
+    }
+}
+
+async function dispararOtaDispositivo(serialNumber, btn) {
+    if (!confirm(`Enviar comando de atualização OTA para o dispositivo ${serialNumber}?\nO portão ficará indisponível por alguns segundos enquanto baixa o firmware do servidor GateOS.`)) {
+        return;
+    }
+
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-arrow-repeat"></i>';
+
+    try {
+        const res = await fetch(`/cortex-api/devices/${encodeURIComponent(serialNumber)}/ota`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${masterToken}` }
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            showToast(data.message || `Comando OTA enviado para ${serialNumber}.`);
+            setTimeout(() => carregarClientes(), 4000);
+        } else {
+            showToast(data.error || 'Erro ao enviar comando OTA.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de comunicação ao disparar OTA.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
     }
 }
