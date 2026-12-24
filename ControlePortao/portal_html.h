@@ -3,122 +3,98 @@
 
 #include <Arduino.h>
 
-const char HTML_PORTAL[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-    <title>GateOS Setup</title>
-    <style>
-        :root { --bg: #0f172a; --card: #1e293b; --primary: #3b82f6; --text: #f1f5f9; --input-bg: #334155; }
-        * { box-sizing: border-box; font-family: -apple-system, sans-serif; margin: 0; padding: 0; }
-        body { background-color: var(--bg); color: var(--text); padding: 20px; display: flex; justify-content: center; }
-        .container { background-color: var(--card); border-radius: 16px; padding: 30px; width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
-        h1 { text-align: center; color: var(--primary); font-size: 1.8rem; margin-bottom: 5px; }
-        .subtitle { text-align: center; color: #94a3b8; font-size: 0.9rem; margin-bottom: 25px; }
-        label { display: block; margin: 15px 0 5px; color: #cbd5e1; font-size: 0.9rem; font-weight: bold; }
-        select, input[type="text"], input[type="password"] { width: 100%; padding: 12px; background: var(--input-bg); border: 1px solid #475569; color: white; border-radius: 8px; font-size: 1rem; outline: none; }
-        select:focus, input:focus { border-color: var(--primary); }
-        .step-title { color: var(--primary); border-bottom: 1px solid #334155; padding-bottom: 5px; margin-top: 25px; font-size: 1.1rem; }
-        .btn-submit { margin-top: 30px; width: 100%; background: var(--primary); color: white; padding: 14px; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; }
-        .helper-text { font-size: 0.8rem; color: #94a3b8; }
-        .mac-box { background: #0f172a; padding: 10px; text-align: center; font-family: monospace; font-size: 1.2rem; color: #10b981; border-radius: 5px; margin: 10px 0; }
-        .radio-group { display: flex; gap: 15px; margin-top: 10px; margin-bottom: 20px; }
-        .pass-wrap { position: relative; }
-        .pass-wrap input { padding-right: 44px; }
-        .eye-btn { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: transparent; border: none; color: #94a3b8; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 4px; }
-        .eye-btn:hover { color: #f1f5f9; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>GateOS</h1>
-        <p class="subtitle">Assistente de Configuracao</p>
-
-        <form action="/save" method="POST">
-            <div class="step-title">Qual a sua utilizacao?</div>
-            <div class="radio-group">
-                <label style="margin:0;"><input type="radio" name="modo_uso" value="casa" checked onchange="toggleModo()"> Uso Pessoal</label>
-                <label style="margin:0;"><input type="radio" name="modo_uso" value="condo" onchange="toggleModo()"> Condominio</label>
-            </div>
-
-            <div class="step-title">Rede Wi-Fi Local</div>
-            <label>Sua Rede (SSID)</label>
-            <select name="ssid" required>%WIFI_OPTIONS%</select>
-            <label>Senha do Wi-Fi</label>
-            <div class="pass-wrap">
-                <input type="password" name="pass" id="input_wifi_pass" required>
-                <button type="button" class="eye-btn" onclick="togglePass('input_wifi_pass', this)" aria-label="Mostrar senha">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/></svg>
-                </button>
-            </div>
-
-            <div id="bloco-casa">
-                <div class="step-title">Integracao Smart Home</div>
-                <p class="helper-text">Cole os dados do painel Sinric Pro para utilizar com Alexa/Google.</p>
-                <label>App Key</label>
-                <input type="text" name="app_key" id="input_app_key" placeholder="Ex: 8a7b6c5d...">
-                <label>App Secret</label>
-                <input type="text" name="app_secret" id="input_app_secret" placeholder="Ex: 12345678-...">
-                <label>Device ID</label>
-                <input type="text" name="sinric_id" id="input_sinric_id" placeholder="Ex: 5f9e8d7c...">
-            </div>
-
-            <div id="bloco-condo" style="display: none; background: rgba(59, 130, 246, 0.1); padding: 15px; border-radius: 8px; margin-top: 20px;">
-                <h4 style="color: #3b82f6; margin-bottom: 5px;">Integracao GateOS Pro</h4>
-                <label style="color: #3b82f6; margin-top: 0;">Senha de Seguranca</label>
-                <p class="helper-text" style="margin-bottom: 8px;">Crie uma senha de 4 a 16 caracteres para parear este portao no painel web do sindico.</p>
-                <div class="pass-wrap">
-                    <input type="password" name="device_code" id="input_device_code" minlength="4" maxlength="16" placeholder="Ex: P0rt@o2026">
-                    <button type="button" class="eye-btn" onclick="togglePass('input_device_code', this)" aria-label="Mostrar senha">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/></svg>
-                    </button>
-                </div>
-                <label style="color: #3b82f6; margin-top: 15px;">Serial do Equipamento</label>
-                <p class="helper-text" style="margin-bottom: 5px;">Copie o MAC abaixo e cadastre-o no painel.</p>
-                <div class="mac-box">%MAC_ADDRESS%</div>
-            </div>
-
-            <button type="submit" class="btn-submit">SALVAR CONFIGURACAO</button>
-        </form>
-    </div>
-
-    <script>
-        var SVG_EYE = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/></svg>';
-        var SVG_EYE_SLASH = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7 7 0 0 0-2.79.588l.77.771A6 6 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755q-.247.248-.517.486z"/><path d="M11.297 9.176a3.5 3.5 0 0 0-4.474-4.474l.823.823a2.5 2.5 0 0 1 2.829 2.829zm-2.943 1.299.822.822a3.5 3.5 0 0 1-4.474-4.474l.823.823a2.5 2.5 0 0 0 2.829 2.829"/><path d="M3.35 5.47q-.27.24-.518.487A13 13 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7 7 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12z"/></svg>';
-
-        function togglePass(inputId, btn) {
-            var input = document.getElementById(inputId);
-            if (!input) return;
-            var show = input.type === 'password';
-            input.type = show ? 'text' : 'password';
-            btn.innerHTML = show ? SVG_EYE_SLASH : SVG_EYE;
-            btn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
-        }
-
-        function toggleModo() {
-            var isCasa = document.querySelector('input[name="modo_uso"]:checked').value === 'casa';
-            var inputsCasa = [document.getElementById('input_app_key'), document.getElementById('input_app_secret'), document.getElementById('input_sinric_id')];
-            var inputCondo = document.getElementById('input_device_code');
-
-            if (isCasa) {
-                document.getElementById('bloco-casa').style.display = 'block';
-                document.getElementById('bloco-condo').style.display = 'none';
-                inputsCasa.forEach(function(input) { input.setAttribute('required', 'true'); });
-                inputCondo.removeAttribute('required');
-                inputCondo.value = '';
-            } else {
-                document.getElementById('bloco-casa').style.display = 'none';
-                document.getElementById('bloco-condo').style.display = 'block';
-                inputsCasa.forEach(function(input) { input.removeAttribute('required'); input.value = ''; });
-                inputCondo.setAttribute('required', 'true');
-            }
-        }
-        window.onload = toggleModo;
-    </script>
-</body>
-</html>
-)rawliteral";
+// HTML/CSS/JS minificado para maximizar a folga de Flash no OTA (ESP-01S 1MB)
+const char HTML_PORTAL[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>GateOS Setup</title><style>
+:root{--bg:#0f172a;--card:#1e293b;--pri:#3b82f6;--txt:#f1f5f9;--inp:#334155}
+*{box-sizing:border-box;font-family:-apple-system,sans-serif;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);padding:16px;display:flex;justify-content:center}
+.c{background:var(--card);border-radius:14px;padding:22px;width:100%;max-width:400px;box-shadow:0 10px 25px rgba(0,0,0,.5)}
+h1{text-align:center;color:var(--pri);font-size:1.6rem;margin-bottom:4px}
+.sub{text-align:center;color:#94a3b8;font-size:.85rem;margin-bottom:18px}
+label{display:block;margin:12px 0 4px;color:#cbd5e1;font-size:.85rem;font-weight:700}
+select,input[type=text],input[type=password]{width:100%;padding:10px;background:var(--inp);border:1px solid #475569;color:#fff;border-radius:8px;font-size:.95rem;outline:none}
+select:focus,input:focus{border-color:var(--pri)}
+.st{color:var(--pri);border-bottom:1px solid #334155;padding-bottom:4px;margin-top:18px;font-size:1rem;font-weight:700}
+.btn{margin-top:22px;width:100%;background:var(--pri);color:#fff;padding:13px;border:none;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
+.btn:disabled,.rbtn:disabled{opacity:.5;cursor:not-allowed}
+.ht{font-size:.78rem;color:#94a3b8;margin-top:4px;line-height:1.4}
+.mac{background:#0f172a;padding:9px;text-align:center;font-family:monospace;font-size:1.1rem;color:#10b981;border-radius:6px;margin:8px 0}
+.rg{display:flex;gap:14px;margin-top:8px}
+.rg label{margin:0;display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer}
+.pw{position:relative}.pw input{padding-right:40px}
+.eb{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:#94a3b8;cursor:pointer;display:inline-flex;padding:4px}
+.eb:hover{color:#fff}
+.box{background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28);padding:12px;border-radius:8px;margin-top:12px}
+.rfrow{display:flex;gap:8px;margin-top:10px}
+.rbtn{flex:1;padding:10px;border:none;border-radius:8px;font-size:.88rem;font-weight:700;cursor:pointer;color:#fff}
+.rlearn{background:#f59e0b;color:#0f172a}.rtest{background:#10b981;color:#0f172a}
+.rfst{margin-top:8px;font-size:.8rem;color:#cbd5e1;min-height:18px}
+</style></head><body><div class="c"><h1>GateOS</h1><p class="sub">Assistente de Configuracao</p>
+<form action="/save" method="POST">
+<div class="st">1. Tipo de Acionamento</div>
+<div class="rg">
+<label><input type="radio" name="tipo_acionamento" value="seco" checked onchange="tRf()"> Contato Seco</label>
+<label><input type="radio" name="tipo_acionamento" value="rf" onchange="tRf()"> Controle RF</label>
+</div>
+<div id="b-rf" class="box" style="display:none">
+<p class="ht" style="margin-top:0;color:#cbd5e1">Coloque a central do portao em modo de aprendizado e clique em <b>Aprender</b> (aciona o controle RF por 7s). Depois use <b>Testar</b>.</p>
+<div class="rfrow">
+<button type="button" id="bt-lrn" class="rbtn rlearn" onclick="acaoRf('/rf/aprender',7)">Aprender (7s)</button>
+<button type="button" id="bt-tst" class="rbtn rtest" onclick="acaoRf('/rf/testar',1)">Testar</button>
+</div>
+<div id="rf-st" class="rfst"></div>
+</div>
+<div class="st">2. Modo de Operacao</div>
+<div class="rg">
+<label><input type="radio" name="modo_uso" value="casa" checked onchange="tModo()"> Uso Pessoal</label>
+<label><input type="radio" name="modo_uso" value="condo" onchange="tModo()"> Condominio</label>
+</div>
+<div class="st">3. Rede Wi-Fi Local</div>
+<label>Sua Rede (SSID)</label><select name="ssid" required>%WIFI_OPTIONS%</select>
+<label>Senha do Wi-Fi</label>
+<div class="pw"><input type="password" name="pass" id="i_wp" required><button type="button" class="eb" onclick="tPw('i_wp',this)" aria-label="Mostrar senha"></button></div>
+<div id="b-casa">
+<div class="st">4. Integracao Smart Home</div>
+<p class="ht">Cole os dados do painel Sinric Pro (Alexa/Google).</p>
+<label>App Key</label><input type="text" name="app_key" id="i_ak" placeholder="Ex: 8a7b6c5d...">
+<label>App Secret</label><input type="text" name="app_secret" id="i_as" placeholder="Ex: 12345678-...">
+<label>Device ID</label><input type="text" name="sinric_id" id="i_id" placeholder="Ex: 5f9e8d7c...">
+</div>
+<div id="b-condo" class="box" style="display:none">
+<label style="color:#60a5fa;margin-top:0">4. GateOS Pro — Senha de Pareamento</label>
+<p class="ht">Crie uma senha (4 a 16 caracteres) para vincular no painel do sindico.</p>
+<div class="pw"><input type="password" name="device_code" id="i_dc" minlength="4" maxlength="16" placeholder="Ex: P0rt@o2026"><button type="button" class="eb" onclick="tPw('i_dc',this)" aria-label="Mostrar senha"></button></div>
+<label style="color:#60a5fa">Serial do Equipamento (MAC)</label>
+<div class="mac">%MAC_ADDRESS%</div>
+</div>
+<button type="submit" class="btn">SALVAR CONFIGURACAO</button>
+</form></div>
+<script>
+var E1='<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+var E2='<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19M1 1l22 22"/></svg>';
+function tPw(id,b){var i=document.getElementById(id);if(!i)return;var s=i.type==='password';i.type=s?'text':'password';b.innerHTML=s?E2:E1}
+function tRf(){var rf=document.querySelector('input[name="tipo_acionamento"]:checked').value==='rf';document.getElementById('b-rf').style.display=rf?'block':'none'}
+function acaoRf(u,seg){
+var bl=document.getElementById('bt-lrn'),bt=document.getElementById('bt-tst'),st=document.getElementById('rf-st');
+bl.disabled=true;bt.disabled=true;
+var r=seg,iv=null;
+if(seg>1){st.style.color='#fbbf24';st.textContent='Acionando controle RF... '+r+'s';iv=setInterval(function(){r--;if(r>0)st.textContent='Acionando controle RF... '+r+'s'},1000)}
+else{st.style.color='#38bdf8';st.textContent='Enviando pulso de teste...'}
+fetch(u,{method:'POST'}).then(function(res){
+if(iv)clearInterval(iv);
+if(res.ok){st.style.color='#34d399';st.textContent=seg>1?'Aprendizado concluido! Clique em Testar.':'Pulso enviado! Verifique o portao.'}
+else{st.style.color='#f87171';st.textContent='Rele ocupado. Aguarde e tente novamente.'}
+}).catch(function(){if(iv)clearInterval(iv);st.style.color='#f87171';st.textContent='Erro de comunicacao com o modulo.'})
+.finally(function(){bl.disabled=false;bt.disabled=false})}
+function tModo(){
+var c=document.querySelector('input[name="modo_uso"]:checked').value==='casa';
+var ic=[document.getElementById('i_ak'),document.getElementById('i_as'),document.getElementById('i_id')];
+var idc=document.getElementById('i_dc');
+document.getElementById('b-casa').style.display=c?'block':'none';
+document.getElementById('b-condo').style.display=c?'none':'block';
+ic.forEach(function(x){if(c)x.setAttribute('required','true');else{x.removeAttribute('required');x.value=''}});
+if(c){idc.removeAttribute('required');idc.value=''}else{idc.setAttribute('required','true')}}
+window.onload=function(){document.querySelectorAll('.eb').forEach(function(b){b.innerHTML=E1});tRf();tModo()};
+</script></body></html>)rawliteral";
 
 #endif

@@ -8,10 +8,10 @@ O **GateOS** é uma solução *end-to-end* para acionamento, atualização OTA e
 
 ## Arquitetura e Funcionalidades
 
-1. **Hardware IoT (`ControlePortao/` — Firmware `v2.2.1`):**
-   * Módulo ESP8266 / ESP-01S ligado na entrada botoeira do motor (`BOT`/`GND`, acionamento via relé no pino `GPIO3`/RX — `#define PINO_RELE 3`, preservado contra pulsos indevidos no boot).
-   * **Portal Cativo próprio** (`ControlePortao/portal_html.h`, offline-first, com visualização de senha): rede `GateOS_Setup` (senha `12345678`), abre apenas em placa virgem ou após **Hard Reset** (4 ciclos rápidos de energia) — nunca em quedas temporárias de Wi-Fi/energia.
-   * **Modo Condomínio (GateOS Pro):** conecta ao broker próprio `mqtt.gateos.com.br:8883` sobre **TLS 1.2+** validado por `BearSSL::X509List` (`ISRG Root X1` + sincronização NTP automática), usando `ClientID = MAC Address`, LWT (`ONLINE - v2.2.1` / `OFFLINE`) e payload autenticado `${securityCode}:ABRIR_PORTAO_AGORA`.
+1. **Hardware IoT (`ControlePortao/` — Firmware `v2.3.0`):**
+   * Módulo ESP8266 / ESP-01S ligado na entrada botoeira do motor (`BOT`/`GND`, contato seco) ou via **controle remoto RF soldado nos bornes `NA`/`COM` do relé** (`#define PINO_RELE 3`, preservado contra pulsos indevidos no boot).
+   * **Portal Cativo próprio** (`ControlePortao/portal_html.h`, minificado/offline-first, com visualização de senha): rede `GateOS_Setup` (senha `12345678`), abre apenas em placa virgem ou após **Hard Reset** (4 ciclos rápidos de energia). Inclui seletor **Contato Seco / Controle RF** com botões **Aprender (7s)** e **Testar (1s)** sem sair da tela de configuração.
+   * **Modo Condomínio (GateOS Pro):** conecta ao broker próprio `mqtt.gateos.com.br:8883` sobre **TLS 1.2+** validado por `BearSSL::X509List` (`ISRG Root X1` + sincronização NTP automática), usando `ClientID = MAC Address`, LWT (`ONLINE - v2.3.0` / `OFFLINE`) e payload autenticado `${securityCode}:ABRIR_PORTAO_AGORA`.
    * **Atualização OTA segura em `.bin.gz`:** recebe `${securityCode}:ATUALIZAR_FIRMWARE` via MQTT, desconecta a sessão TLS do MQTT para liberar RAM, baixa o binário compactado em `https://gateos.com.br/ota/firmware.bin.gz` validando TLS (`ISRG Root X1`, sem `setInsecure()`) com header `X-OTA-Token`, e o bootloader `eboot` descompacta no reboot (cabe em ESP-01S **1MB `FS:64KB`**).
    * **Modo Casa (GateOS Home):** integração direta com Alexa e Google Home via Sinric Pro (`GarageDoor`).
 
@@ -204,6 +204,7 @@ cat backup_2026-12-24.sql | docker exec -i gateos-postgres psql -U gateos -d gat
 ### 2. Instalação em campo (Portal Cativo)
 * Na primeira energização (ou após **Hard Reset** de 4 ciclos rápidos na tomada), a placa cria a rede **`GateOS_Setup`** (senha: **`12345678`**).
 * Acesse `http://192.168.4.1` caso o portal cativo não abra automaticamente.
+* Escolha o tipo de acionamento (**Contato Seco** ou **Controle RF** — no modo RF, use **Aprender (7s)** com a central do portão em modo de cadastro e depois **Testar**).
 * Escolha o modo (**Uso Pessoal** ou **Condomínio**), selecione a rede Wi-Fi 2.4 GHz, defina a **Senha de Pareamento** (4 a 16 caracteres) e clique em **SALVAR CONFIGURACAO**.
 * Em quedas temporárias de energia ou reinício do roteador, a placa **não** reabre o Portal Cativo — ela reconecta automaticamente ao Wi-Fi salvo e resincroniza o relógio NTP.
 

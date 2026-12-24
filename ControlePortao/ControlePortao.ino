@@ -24,7 +24,7 @@
 // --- CONFIGURAÇÕES DE HARDWARE E OTA ---
 #define PINO_RELE 3        
 #define BAUD_RATE 115200
-#define FIRMWARE_VERSION "2.2.1"
+#define FIRMWARE_VERSION "2.3.0"
 #define URL_FIRMWARE "https://gateos.com.br/ota/firmware.bin.gz"
 
 // --- VARIÁVEIS GLOBAIS DE MEMÓRIA ---
@@ -39,6 +39,7 @@ String URL_SITE = "https://gateos.com.br";
 
 bool emModoConfig = false;
 bool otaPendente = false;
+bool releOcupado = false;
 String erroOtaPendente = "";
 String macAddress = "";
 String mqtt_topic_abrir = "";
@@ -85,11 +86,21 @@ void verificarHardReset() {
 // ==========================================
 // 2. GESTÃO DO RELÉ
 // ==========================================
-void pulsarPortao() {
-  Serial.println("[RELE] Atracando o portao...");
+void acionarRelePorMs(unsigned long duracaoMs) {
+  releOcupado = true;
   digitalWrite(PINO_RELE, LOW);
-  delay(1000); 
+  unsigned long inicio = millis();
+  while (millis() - inicio < duracaoMs) {
+    delay(50);
+    yield();
+  }
   digitalWrite(PINO_RELE, HIGH);
+  releOcupado = false;
+}
+
+void pulsarPortao() {
+  Serial.println(F("[RELE] Atracando o portao..."));
+  acionarRelePorMs(1000);
 }
 
 // ==========================================
@@ -344,8 +355,26 @@ void setupPortalCativo() {
   // DNS redireciona qualquer domínio para o IP do SoftAP
   dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
 
-  // Rotas idênticas à lógica do vídeo
+  // Rotas do Portal Cativo + Modo RF (Aprender 7s / Testar 1s)
   server.on("/", handleRoot);
+  server.on("/rf/aprender", HTTP_POST, []() {
+    if (releOcupado) {
+      server.send(409, "text/plain", "OCUPADO");
+      return;
+    }
+    Serial.println(F("[RF] Acionando controle remoto por 7s para aprendizado..."));
+    acionarRelePorMs(7000);
+    server.send(200, "text/plain", "OK");
+  });
+  server.on("/rf/testar", HTTP_POST, []() {
+    if (releOcupado) {
+      server.send(409, "text/plain", "OCUPADO");
+      return;
+    }
+    Serial.println(F("[RF] Enviando pulso de teste (1s)..."));
+    pulsarPortao();
+    server.send(200, "text/plain", "OK");
+  });
   server.on("/save", HTTP_POST, []() {
     if (server.arg("ssid").length() > 0 && server.arg("modo_uso").length() > 0) {
       guardarConfiguracoes(
@@ -354,11 +383,7 @@ void setupPortalCativo() {
         server.arg("device_code")
       );
       
-      String htmlSucesso = R"rawliteral(
-        <html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
-        <style>body{background:#0f172a;color:white;font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;text-align:center}.card{background:#1e293b;padding:30px 40px;border-radius:16px}.btn{display:inline-block;margin-top:20px;padding:12px 24px;background:#3b82f6;color:white;text-decoration:none;border-radius:8px;font-weight:600}</style>
-        </head><body><div class='card'><h1 style='color:#10b981;margin-top:0'>Salvo!</h1><p style='color:#94a3b8'>Placa reiniciando...</p><a href="https://gateos.com.br/login.html" class="btn">Acessar Sistema</a></div></body></html>
-      )rawliteral";
+      const char* htmlSucesso = "<html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{background:#0f172a;color:#fff;font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;text-align:center}.c{background:#1e293b;padding:28px 36px;border-radius:14px}.b{display:inline-block;margin-top:18px;padding:12px 22px;background:#3b82f6;color:#fff;text-decoration:none;border-radius:8px;font-weight:600}</style></head><body><div class='c'><h1 style='color:#10b981;margin:0 0 8px'>Salvo!</h1><p style='color:#94a3b8'>Placa reiniciando...</p><a href='https://gateos.com.br/login.html' class='b'>Acessar Sistema</a></div></body></html>";
 
       server.send(200, "text/html; charset=utf-8", htmlSucesso);
       delay(2000);
