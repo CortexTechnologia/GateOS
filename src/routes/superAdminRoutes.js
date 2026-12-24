@@ -70,7 +70,7 @@ router.post('/condominios', async (req, res) => {
 
         await asaasService.criarAssinatura(clienteAsaas.id, qtdParsed * VALOR_POR_UNIDADE, dataFormatadaAsaas);
 
-        const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
         const codeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
         const hash = await bcrypt.hash(senhaProvisoria, 10);
 

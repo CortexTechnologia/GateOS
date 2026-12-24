@@ -12,6 +12,6 @@ router.post('/forgot-password', emailLimiter, authController.forgotPassword);
 router.post('/reset-password', authLimiter, authController.resetPassword);
 
 // Rotas protegidas
-router.post('/change-password', authenticate, authController.changeInitialPassword);
+router.post('/change-password', authLimiter, authenticate, authController.changeInitialPassword);
 
 module.exports = router;

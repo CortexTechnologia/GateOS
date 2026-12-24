@@ -112,8 +112,14 @@
                     <p style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted);">
                         Defina uma nova senha de acesso (mínimo de 6 caracteres).
                     </p>
+                    <div id="current-pass-group" class="password-field" style="display: none;">
+                        <input type="password" id="current-safe-pass" placeholder="Senha atual" autocomplete="current-password">
+                        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
                     <div class="password-field">
-                        <input type="password" id="new-safe-pass" placeholder="Nova senha">
+                        <input type="password" id="new-safe-pass" placeholder="Nova senha" autocomplete="new-password">
                         <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility(this)" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar/ocultar senha">
                             <i class="bi bi-eye"></i>
                         </button>

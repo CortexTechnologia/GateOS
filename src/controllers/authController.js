@@ -10,7 +10,44 @@ const EMAIL_COOLDOWN_MS = 2 * 60 * 1000; // 2 min entre disparos para o mesmo e-
 const MAX_COOLDOWN_ENTRIES = 2000;
 const MAX_UNIDADES_PLANO = 5000;
 const MAX_PASSWORD_LENGTH = 128;
+const LOGIN_LOCKOUT_WINDOW_MS = 15 * 60 * 1000; // 15 min
+const LOGIN_MAX_FAILURES = 10;
 const emailCooldownMap = new Map();
+const loginFailureMap = new Map();
+
+function checkAccountLockout(key) {
+    const now = Date.now();
+    const rec = loginFailureMap.get(key);
+    if (!rec) return false;
+    if (now > rec.expiresAt) {
+        loginFailureMap.delete(key);
+        return false;
+    }
+    return rec.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordLoginFailure(key) {
+    const now = Date.now();
+    const rec = loginFailureMap.get(key);
+    if (!rec || now > rec.expiresAt) {
+        if (loginFailureMap.size >= MAX_COOLDOWN_ENTRIES) {
+            for (const [k, v] of loginFailureMap.entries()) {
+                if (now > v.expiresAt) loginFailureMap.delete(k);
+            }
+            if (loginFailureMap.size >= MAX_COOLDOWN_ENTRIES) {
+                loginFailureMap.delete(loginFailureMap.keys().next().value);
+            }
+        }
+        loginFailureMap.set(key, { count: 1, expiresAt: now + LOGIN_LOCKOUT_WINDOW_MS });
+        return;
+    }
+    rec.count += 1;
+    rec.expiresAt = now + LOGIN_LOCKOUT_WINDOW_MS;
+}
+
+function clearLoginFailures(key) {
+    loginFailureMap.delete(key);
+}
 
 let dailyEmailCounter = { date: '', count: 0 };
 
@@ -130,7 +167,7 @@ exports.register = async (req, res) => {
                 }
             }
 
-            const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+            const code = crypto.randomBytes(4).toString('hex').toUpperCase();
             const codeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
             const dataTrial = new Date();
             dataTrial.setDate(dataTrial.getDate() + 7);
@@ -243,11 +280,19 @@ exports.login = async (req, res) => {
             return res.status(400).json({ error: 'E-mail e senha são obrigatórios.' });
         }
 
+        const lockKey = `user:${email}`;
+        if (checkAccountLockout(lockKey)) {
+            return res.status(429).json({ error: 'Muitas tentativas incorretas para esta conta. Aguarde 15 minutos.' });
+        }
+
         const user = await prisma.user.findUnique({ where: { email } });
 
         if (!user || !(await bcrypt.compare(password, user.password))) {
+            recordLoginFailure(lockKey);
             return res.status(400).json({ error: 'E-mail ou senha incorretos.' });
         }
+
+        clearLoginFailures(lockKey);
 
         const token = jwt.sign(
             {
@@ -312,7 +357,13 @@ exports.superLogin = (req, res) => {
         return res.status(503).json({ error: 'Acesso master não configurado no servidor.' });
     }
 
+    const masterLockKey = `super:${email || 'unknown'}`;
+    if (checkAccountLockout(masterLockKey)) {
+        return res.status(429).json({ error: 'Muitas tentativas incorretas no acesso master. Aguarde 15 minutos.' });
+    }
+
     if (email === masterEmail && typeof password === 'string' && safeEqualString(password, masterPass)) {
+        clearLoginFailures(masterLockKey);
         const token = jwt.sign(
             {
                 id: 'cortex-master',
@@ -326,11 +377,12 @@ exports.superLogin = (req, res) => {
         return res.json({ token, role: 'superadmin', nome: 'Cortex Technologia' });
     }
 
+    recordLoginFailure(masterLockKey);
     return res.status(401).json({ error: 'Credenciais master inválidas.' });
 };
 
 exports.changeInitialPassword = async (req, res) => {
-    const { newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body;
     if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > MAX_PASSWORD_LENGTH) {
         return res.status(400).json({ error: 'A nova senha deve ter entre 6 e 128 caracteres.' });
     }
@@ -338,6 +390,12 @@ exports.changeInitialPassword = async (req, res) => {
     try {
         const user = await prisma.user.findUnique({ where: { id: req.user.id } });
         if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+        if (!user.mustChangePassword) {
+            if (typeof currentPassword !== 'string' || !(await bcrypt.compare(currentPassword, user.password))) {
+                return res.status(401).json({ error: 'Senha atual incorreta.' });
+            }
+        }
 
         const hash = await bcrypt.hash(newPassword, 10);
         const updatedUser = await prisma.user.update({

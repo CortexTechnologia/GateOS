@@ -143,7 +143,9 @@ async function handleAuth(e) {
 
                 if (data.mustChangePassword) {
                     const cancelBtn = document.getElementById('cancel-pass-btn');
+                    const curGroup = document.getElementById('current-pass-group');
                     if (cancelBtn) cancelBtn.style.display = 'none';
+                    if (curGroup) curGroup.style.display = 'none';
                     document.getElementById('modal-force-pass').classList.add('active');
                 }
             }
@@ -590,19 +592,26 @@ async function atualizarUnidades() {
 }
 
 async function salvarNovaSenha() {
+    const curGroup = document.getElementById('current-pass-group');
+    const requireCurrent = curGroup && curGroup.style.display !== 'none';
+    const currentPassword = document.getElementById('current-safe-pass') ? document.getElementById('current-safe-pass').value : '';
     const newPassword = document.getElementById('new-safe-pass').value;
+    if (requireCurrent && !currentPassword) {
+        return showToast('Informe sua senha atual.', 'error');
+    }
     if (newPassword.length < 6) {
         return showToast('A senha deve ter pelo menos 6 caracteres.', 'error');
     }
 
     try {
+        const payload = requireCurrent ? { currentPassword, newPassword } : { newPassword };
         const res = await fetch(`${API_URL}/auth/change-password`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ newPassword })
+            body: JSON.stringify(payload)
         });
         if (res.status === 401) return handleUnauthorized();
 
@@ -687,7 +696,14 @@ function resetPasswordField(inputId) {
 
 function abrirModalMinhaSenha() {
     const cancelBtn = document.getElementById('cancel-pass-btn');
+    const curGroup = document.getElementById('current-pass-group');
+    const curInput = document.getElementById('current-safe-pass');
     if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+    if (curGroup) curGroup.style.display = 'block';
+    if (curInput) {
+        curInput.value = '';
+        resetPasswordField('current-safe-pass');
+    }
     document.getElementById('new-safe-pass').value = '';
     resetPasswordField('new-safe-pass');
     document.getElementById('modal-force-pass').classList.add('active');

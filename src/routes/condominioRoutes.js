@@ -53,7 +53,7 @@ router.get('/info', async (req, res) => {
 
 router.post('/gerar-convite', async (req, res) => {
     try {
-        const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
         const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
         await prisma.condominio.update({

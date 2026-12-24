@@ -108,7 +108,7 @@ test('auth middleware: checkSubscription expira TRIAL vencido e bloqueia SUSPENS
 test('security middleware: sanitizeInput preserva senhas e limpa XSS em outros campos', () => {
     const security = loadWithMocks(path.resolve('src/middlewares/security.js'), {
         helmet: () => (req, res, next) => next(),
-        'express-rate-limit': () => (req, res, next) => next(),
+        'express-rate-limit': { rateLimit: () => (req, res, next) => next() },
         xss: (str) => str.replace(/</g, '&lt;').replace(/>/g, '&gt;')
     });
 
@@ -679,4 +679,79 @@ test('SEC-05/07/08/11: trava de unidades/CNPJ, fail-closed FRONTEND_URL em prod 
     else process.env.NODE_ENV = prevNodeEnv;
     if (prevFront === undefined) delete process.env.FRONTEND_URL;
     else process.env.FRONTEND_URL = prevFront;
+});
+
+test('Hardening extra: lockout anti brute-force por conta, senha atual obrigatória e filtro prototype pollution', async () => {
+    const security = require(path.resolve('src/middlewares/security.js'));
+
+    // 1. Prototype pollution filtrado em sanitizeInput
+    const rawJson = JSON.parse('{"nome":"Ok","__proto__":{"isAdmin":true},"constructor":{"polluted":1}}');
+    const reqPoll = { body: rawJson };
+    security.sanitizeInput(reqPoll, {}, () => {});
+    assert.equal(Object.prototype.hasOwnProperty.call(reqPoll.body, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(reqPoll.body, 'constructor'), false);
+    assert.equal(reqPoll.body.nome, 'Ok');
+
+    // 2. Lockout por conta após 10 falhas em superLogin (brute-force distribuído)
+    const prevEmail = process.env.SUPER_ADMIN_EMAIL;
+    const prevPass = process.env.SUPER_ADMIN_PASS;
+    process.env.SUPER_ADMIN_EMAIL = 'lock-test@gateos.com.br';
+    process.env.SUPER_ADMIN_PASS = 'SenhaRealMaster!99';
+
+    const authController = loadWithMocks(path.resolve('src/controllers/authController.js'), {
+        bcryptjs: {
+            hash: async (p) => `hashed:${p}`,
+            compare: async (plain, hashed) => hashed === `hashed:${plain}`
+        },
+        jsonwebtoken: { sign: () => 'jwt-novo' },
+        '../config/prisma': {
+            user: {
+                findUnique: async () => ({
+                    id: 'u-chg',
+                    email: 'u@condo.com',
+                    role: 'morador',
+                    condominioId: 'c1',
+                    password: 'hashed:SenhaAtual123',
+                    mustChangePassword: false,
+                    tokenVersion: 0
+                }),
+                update: async () => ({ tokenVersion: 1 })
+            }
+        },
+        '../middlewares/auth': {
+            getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars',
+            getSuperAdminPassFingerprint: () => 'fp-master-123456'
+        },
+        '../services/emailService': {}
+    });
+
+    for (let i = 0; i < 10; i++) {
+        const resFail = createMockRes();
+        authController.superLogin({ body: { email: 'lock-test@gateos.com.br', password: 'errada' } }, resFail);
+        assert.equal(resFail.statusCode, 401);
+    }
+    const resLocked = createMockRes();
+    authController.superLogin({ body: { email: 'lock-test@gateos.com.br', password: 'SenhaRealMaster!99' } }, resLocked);
+    assert.equal(resLocked.statusCode, 429);
+
+    // 3. Troca voluntária de senha exige currentPassword válida
+    const resNoCur = createMockRes();
+    await authController.changeInitialPassword(
+        { user: { id: 'u-chg' }, body: { newPassword: 'NovaSenha456' } },
+        resNoCur
+    );
+    assert.equal(resNoCur.statusCode, 401);
+
+    const resOkCur = createMockRes();
+    await authController.changeInitialPassword(
+        { user: { id: 'u-chg' }, body: { currentPassword: 'SenhaAtual123', newPassword: 'NovaSenha456' } },
+        resOkCur
+    );
+    assert.equal(resOkCur.statusCode, 200);
+    assert.equal(resOkCur.body.token, 'jwt-novo');
+
+    if (prevEmail === undefined) delete process.env.SUPER_ADMIN_EMAIL;
+    else process.env.SUPER_ADMIN_EMAIL = prevEmail;
+    if (prevPass === undefined) delete process.env.SUPER_ADMIN_PASS;
+    else process.env.SUPER_ADMIN_PASS = prevPass;
 });

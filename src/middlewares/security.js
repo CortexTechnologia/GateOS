@@ -1,8 +1,9 @@
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const xss = require('xss');
 
-const SENSITIVE_KEYS = new Set(['password', 'newPassword', 'novaSenha', 'senhaProvisoria', 'securityCode', 'token']);
+const SENSITIVE_KEYS = new Set(['password', 'currentPassword', 'newPassword', 'novaSenha', 'senhaProvisoria', 'securityCode', 'token']);
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_SANITIZE_DEPTH = 10;
 
 const applyHelmet = helmet({
@@ -85,6 +86,7 @@ function sanitizeValue(value, key, depth = 0) {
     if (value && typeof value === 'object') {
         const sanitized = {};
         for (const k of Object.keys(value)) {
+            if (FORBIDDEN_KEYS.has(k)) continue;
             sanitized[k] = sanitizeValue(value[k], k, depth + 1);
         }
         return sanitized;
