@@ -591,3 +591,133 @@ async function dispararOtaDispositivo(serialNumber, btn) {
         btn.innerHTML = originalHtml;
     }
 }
+
+function formatDateTimeBr(dateVal) {
+    if (!dateVal) return '--';
+    return new Date(dateVal).toLocaleString('pt-BR');
+}
+
+function renderizarInfoFirmwareOta(data) {
+    const box = document.getElementById('ota-current-info');
+    if (!box) return;
+
+    if (!data || !data.available || !data.firmware) {
+        box.innerHTML = '<div style="color: var(--text-subtle);">Nenhum firmware OTA publicado no servidor ainda.</div>';
+        return;
+    }
+
+    const fw = data.firmware;
+    const versionStr = fw.version ? `v${escapeHTML(fw.version)}` : 'Não informada';
+    const binStr = fw.binKb !== null && fw.binKb !== undefined ? `${fw.binKb} KB` : '--';
+    const gzStr = fw.gzKb !== null && fw.gzKb !== undefined ? `${fw.gzKb} KB` : '--';
+    const totalStr = fw.totalKb !== null && fw.totalKb !== undefined ? `${fw.totalKb} KB / 936 KB` : '--';
+    const marginStr = fw.marginKb !== null && fw.marginKb !== undefined ? `${fw.marginKb} KB` : '--';
+    const hashStr = fw.sha256 ? escapeHTML(fw.sha256.slice(0, 12)) : '--';
+
+    box.innerHTML = `
+        <div class="detail-kv"><span style="color: var(--text-muted);">Versão</span><span class="mono text-white">${versionStr}</span></div>
+        <div class="detail-kv"><span style="color: var(--text-muted);">Publicado em</span><span class="tnum text-light">${escapeHTML(formatDateTimeBr(fw.uploadedAt || fw.updatedAt))}</span></div>
+        <div class="detail-kv"><span style="color: var(--text-muted);">Tamanho .bin / .bin.gz</span><span class="mono text-light">${escapeHTML(binStr)} → ${escapeHTML(gzStr)}</span></div>
+        <div class="detail-kv"><span style="color: var(--text-muted);">Soma / Folga (1MB FS:64K)</span><span class="mono text-light">${escapeHTML(totalStr)} (folga ${escapeHTML(marginStr)})</span></div>
+        <div class="detail-kv"><span style="color: var(--text-muted);">SHA-256 (.bin.gz)</span><span class="mono" style="color: var(--text-subtle);">${hashStr}</span></div>
+    `;
+}
+
+async function carregarInfoFirmwareOta() {
+    const box = document.getElementById('ota-current-info');
+    if (box) box.textContent = 'Consultando servidor...';
+
+    try {
+        const res = await fetch('/cortex-api/ota/firmware', {
+            headers: { 'Authorization': `Bearer ${masterToken}` }
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+        const data = await res.json();
+        renderizarInfoFirmwareOta(data);
+    } catch {
+        if (box) box.innerHTML = '<div class="text-danger">Falha ao consultar firmware atual.</div>';
+    }
+}
+
+function abrirModalFirmwareOta() {
+    const fileInput = document.getElementById('ota-firmware-file');
+    const versionInput = document.getElementById('ota-firmware-version');
+    const feedback = document.getElementById('ota-upload-feedback');
+    if (fileInput) fileInput.value = '';
+    if (versionInput) versionInput.value = '';
+    if (feedback) {
+        feedback.style.display = 'none';
+        feedback.innerHTML = '';
+    }
+    carregarInfoFirmwareOta();
+    new bootstrap.Modal(document.getElementById('modalFirmwareOta')).show();
+}
+
+async function enviarFirmwareOta(e) {
+    e.preventDefault();
+    const fileInput = document.getElementById('ota-firmware-file');
+    const versionInput = document.getElementById('ota-firmware-version');
+    const feedback = document.getElementById('ota-upload-feedback');
+    const btn = document.getElementById('btn-upload-ota');
+
+    const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+    if (!file) {
+        showToast('Selecione um arquivo .bin ou .bin.gz.', 'error');
+        return;
+    }
+
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> Validando e enviando...';
+    if (feedback) feedback.style.display = 'none';
+
+    try {
+        const headers = {
+            'Authorization': `Bearer ${masterToken}`,
+            'Content-Type': 'application/octet-stream',
+            'X-Firmware-Name': file.name
+        };
+        const version = versionInput ? versionInput.value.trim() : '';
+        if (version) headers['X-Firmware-Version'] = version;
+
+        const res = await fetch('/cortex-api/ota/firmware', {
+            method: 'POST',
+            headers,
+            body: file
+        });
+        if (res.status === 401 || res.status === 403) return sairMaster();
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            fileInput.value = '';
+            renderizarInfoFirmwareOta({ available: true, firmware: data.firmware });
+            if (feedback) {
+                feedback.style.display = 'block';
+                feedback.innerHTML = `
+                    <div class="p-2 rounded-2 small" style="background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7;">
+                        ${escapeHTML(data.message || 'Firmware publicado!')} (${escapeHTML(String(data.firmware.gzKb))} KB · folga ${escapeHTML(String(data.firmware.marginKb))} KB)
+                    </div>
+                `;
+            }
+            showToast('Firmware OTA publicado com sucesso!');
+        } else {
+            const detailsHtml = Array.isArray(data.details) && data.details.length
+                ? `<ul class="mb-0 mt-1 ps-3">${data.details.map(d => `<li>${escapeHTML(d)}</li>`).join('')}</ul>`
+                : '';
+            if (feedback) {
+                feedback.style.display = 'block';
+                feedback.innerHTML = `
+                    <div class="p-2 rounded-2 small" style="background: rgba(220,38,38,0.1); border: 1px solid rgba(220,38,38,0.45); color: #fca5a5;">
+                        <strong>${escapeHTML(data.error || 'Erro ao publicar firmware.')}</strong>${detailsHtml}
+                    </div>
+                `;
+            }
+            showToast(data.error || 'Falha na validação do firmware.', 'error');
+        }
+    } catch (err) {
+        showToast('Erro de comunicação ao enviar firmware.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+    }
+}

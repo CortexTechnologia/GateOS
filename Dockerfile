@@ -3,7 +3,7 @@ FROM node:20-slim
 RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-RUN chown node:node /app
+RUN mkdir -p /app/firmware && chown -R node:node /app
 
 USER node
 

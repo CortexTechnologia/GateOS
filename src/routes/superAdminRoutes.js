@@ -6,6 +6,7 @@ const prisma = require('../config/prisma');
 const { mqttClient } = require('../config/mqtt');
 const { authenticate, isSuperAdmin } = require('../middlewares/auth');
 const asaasService = require('../services/asaasService');
+const firmwareService = require('../services/firmwareService');
 
 const STATUS_VALIDOS = new Set(['TRIAL', 'EM_DIA', 'PENDENTE', 'SUSPENSO']);
 const SERIAL_REGEX = /^[A-Z0-9:-]{3,32}$/;
@@ -161,6 +162,45 @@ router.put('/condominios/:id', async (req, res) => {
         res.status(500).json({ error: 'Erro interno ao salvar edição.' });
     }
 });
+
+router.get('/ota/firmware', async (req, res) => {
+    try {
+        const info = await firmwareService.getFirmwareInfo();
+        res.json({ available: Boolean(info), firmware: info });
+    } catch (e) {
+        console.error('Erro ao consultar firmware OTA:', e);
+        res.status(500).json({ error: 'Erro ao consultar firmware publicado.' });
+    }
+});
+
+router.post(
+    '/ota/firmware',
+    express.raw({ type: 'application/octet-stream', limit: '2mb' }),
+    async (req, res) => {
+        try {
+            const result = await firmwareService.saveFirmware(req.body, {
+                version: req.get('X-Firmware-Version') || '',
+                originalName: req.get('X-Firmware-Name') || ''
+            });
+
+            if (!result.ok) {
+                return res.status(400).json({
+                    error: result.error,
+                    details: result.details || [],
+                    metrics: result.metrics || null
+                });
+            }
+
+            res.json({
+                message: 'Firmware OTA validado, compactado e publicado com sucesso!',
+                firmware: result.metadata
+            });
+        } catch (e) {
+            console.error('Erro ao publicar firmware OTA:', e);
+            res.status(500).json({ error: 'Erro interno ao salvar firmware OTA.' });
+        }
+    }
+);
 
 router.post('/devices/:sn/ota', async (req, res) => {
     const sn = typeof req.params.sn === 'string' ? req.params.sn.trim().toUpperCase() : '';

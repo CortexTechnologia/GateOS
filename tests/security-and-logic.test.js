@@ -461,3 +461,44 @@ test('otaRoutes: bloqueia sem X-OTA-Token e serve .bin.gz bruto sem Content-Enco
         else process.env.OTA_FIRMWARE_PATH = prevPath;
     }
 });
+
+test('firmwareService: valida magic byte ESP8266, compacta em .bin.gz e aciona trava >920KB/>450KB', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const crypto = require('crypto');
+    const firmwareService = require(path.resolve('src/services/firmwareService.js'));
+
+    const prevPath = process.env.OTA_FIRMWARE_PATH;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateos-fw-svc-'));
+    process.env.OTA_FIRMWARE_PATH = path.join(tmpDir, 'ControlePortao.ino.bin.gz');
+
+    try {
+        // Arquivo sem magic byte 0xE9 deve ser rejeitado
+        const invalidRes = await firmwareService.saveFirmware(Buffer.from('TEXTO_INVALIDO_NAO_E_BINARIO'));
+        assert.equal(invalidRes.ok, false);
+
+        // .bin ESP8266 válido (começa com 0xE9) dentro do limite -> compacta e salva
+        const validBin = Buffer.alloc(100 * 1024, 0x41);
+        validBin[0] = 0xe9;
+        const okRes = await firmwareService.saveFirmware(validBin, { version: '2.1.1', originalName: 'ControlePortao.ino.bin' });
+        assert.equal(okRes.ok, true);
+        assert.equal(okRes.metadata.version, '2.1.1');
+        assert.equal(okRes.metadata.binBytes, 100 * 1024);
+        assert.ok(okRes.metadata.gzBytes < 100 * 1024);
+
+        const savedInfo = await firmwareService.getFirmwareInfo();
+        assert.equal(savedInfo.version, '2.1.1');
+        assert.equal(savedInfo.binBytes, 100 * 1024);
+
+        // Binário aleatório (incompressível) de 460 KB -> excede trava de 450 KB no .bin.gz e 920 KB no total
+        const hugeBin = crypto.randomBytes(460 * 1024);
+        hugeBin[0] = 0xe9;
+        const blockedRes = await firmwareService.saveFirmware(hugeBin);
+        assert.equal(blockedRes.ok, false);
+        assert.ok(Array.isArray(blockedRes.details) && blockedRes.details.length >= 1);
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        if (prevPath === undefined) delete process.env.OTA_FIRMWARE_PATH;
+        else process.env.OTA_FIRMWARE_PATH = prevPath;
+    }
+});

@@ -48,7 +48,7 @@ services:
       # Porta no host alterada para 3005 (somente localhost) para não conflitar com outro sistema na 3000
       - "127.0.0.1:${APP_PORT:-3005}:3000"
     volumes:
-      - ./firmware:/app/firmware:ro
+      - ota_firmware:/app/firmware
     env_file:
       - .env
     environment:
@@ -73,3 +73,4 @@ volumes:
   pgdata:
   mosquitto_data:
   mosquitto_log:
+  ota_firmware:

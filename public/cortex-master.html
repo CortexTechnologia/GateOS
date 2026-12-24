@@ -369,6 +369,9 @@
                     <button type="button" onclick="carregarClientes()" class="btn btn-sm btn-outline-secondary text-light" title="Atualizar lista">
                         <i class="bi bi-arrow-clockwise"></i>
                     </button>
+                    <button type="button" onclick="abrirModalFirmwareOta()" class="btn btn-sm btn-outline-secondary text-light" title="Publicar firmware ESP-01S (OTA)">
+                        <i class="bi bi-cpu me-1"></i> Firmware OTA
+                    </button>
                     <button type="button" onclick="abrirModalNovoCondo()" class="btn btn-sm btn-light fw-semibold">
                         <i class="bi bi-plus-lg me-1"></i> Novo condomínio
                     </button>
@@ -569,6 +572,51 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Fechar</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Firmware OTA -->
+    <div class="modal fade" id="modalFirmwareOta" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fs-6 fw-semibold">Firmware OTA (ESP-01S)</h5>
+                        <div class="small" style="color: var(--text-muted);">Compactação Gzip automática + trava 1MB (936 KB)</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form onsubmit="enviarFirmwareOta(event)">
+                    <div class="modal-body">
+                        <div class="small fw-semibold mb-2" style="color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+                            Firmware publicado atualmente
+                        </div>
+                        <div id="ota-current-info" class="p-3 rounded-2 mb-3 small" style="background: var(--bg); border: 1px solid var(--border); color: var(--text-muted);">
+                            Carregando...
+                        </div>
+
+                        <div id="ota-upload-feedback" class="mb-3" style="display: none;"></div>
+
+                        <div class="mb-3">
+                            <label class="form-label small" style="color: var(--text-muted);">Versão do firmware (opcional)</label>
+                            <input type="text" id="ota-firmware-version" class="form-control mono" placeholder="Ex: 2.1.1" maxlength="32">
+                        </div>
+                        <div class="mb-1">
+                            <label class="form-label small" style="color: var(--text-muted);">Arquivo compilado (<span class="mono">.bin</span> ou <span class="mono">.bin.gz</span>)</label>
+                            <input type="file" id="ota-firmware-file" class="form-control" accept=".bin,.gz" required>
+                            <div class="form-text small mt-1" style="color: var(--text-subtle);">
+                                No Arduino IDE, use <strong>Sketch → Exportar Binário Compilado</strong> com <code>All SSL ciphers</code> e <code>NoAssert-NDEBUG</code> e selecione o <code>ControlePortao.ino.bin</code>.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-outline-secondary text-light" data-bs-dismiss="modal">Fechar</button>
+                        <button type="submit" id="btn-upload-ota" class="btn btn-sm btn-light fw-semibold">
+                            <i class="bi bi-cloud-arrow-up me-1"></i> Publicar firmware
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
