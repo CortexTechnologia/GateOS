@@ -62,7 +62,7 @@ void verificarHardReset() {
   int resetCount = EEPROM.read(0);
   if (resetCount == 255) resetCount = 0;
   
-  if (resetCount >= 4) {
+  if (resetCount >= 2) {
     Serial.println("\n[RESET] Formatacao de Fabrica Solicitada!");
     EEPROM.write(0, 0); 
     EEPROM.commit();
