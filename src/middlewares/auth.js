@@ -1,8 +1,18 @@
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 require('dotenv').config();
 const prisma = require('../config/prisma');
 
 const DEV_FALLBACK_SECRET = 'gateos_dev_only_secret_change_in_prod';
+
+function getSuperAdminPassFingerprint(pass) {
+    return crypto.createHash('sha256').update(`super:${String(pass)}`, 'utf8').digest('hex').slice(0, 16);
+}
+
+function safeEqualHex(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || !a.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
 
 function getJwtSecret() {
     if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
@@ -23,17 +33,34 @@ const authenticate = async (req, res, next) => {
         const decoded = jwt.verify(token, getJwtSecret());
 
         if (decoded.role === 'superadmin' && decoded.id === 'cortex-master') {
+            const masterPass = process.env.SUPER_ADMIN_PASS;
+            if (!masterPass || !safeEqualHex(decoded.pv, getSuperAdminPassFingerprint(masterPass))) {
+                return res.status(401).json({ error: 'Sessão master revogada ou inválida.' });
+            }
             req.user = decoded;
             return next();
         }
 
         const user = await prisma.user.findUnique({
             where: { id: decoded.id },
-            select: { id: true, email: true, role: true, condominioId: true, mustChangePassword: true }
+            select: {
+                id: true,
+                email: true,
+                role: true,
+                condominioId: true,
+                mustChangePassword: true,
+                tokenVersion: true
+            }
         });
 
         if (!user) {
             return res.status(401).json({ error: 'Sessão inválida ou usuário removido.' });
+        }
+
+        const tokenVersion = typeof decoded.tv === 'number' ? decoded.tv : 0;
+        const currentVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+        if (tokenVersion !== currentVersion) {
+            return res.status(401).json({ error: 'Sessão revogada após alteração de senha. Faça login novamente.' });
         }
 
         req.user = user;
@@ -126,5 +153,6 @@ module.exports = {
     isAdmin,
     isSuperAdmin,
     getJwtSecret,
+    getSuperAdminPassFingerprint,
     checkSubscription
 };

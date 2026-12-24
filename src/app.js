@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const prisma = require('./config/prisma');
 const { mqttClient } = require('./config/mqtt');
-const { applyHelmet, limiter, sanitizeInput } = require('./middlewares/security');
+const { applyHelmet, limiter, otaLimiter, sanitizeInput } = require('./middlewares/security');
 
 const authRoutes = require('./routes/authRoutes');
 const deviceRoutes = require('./routes/deviceRoutes');
@@ -65,7 +65,7 @@ app.use('/devices', limiter, deviceRoutes);
 app.use('/cortex-api', limiter, superAdminRoutes);
 app.use('/condominio', limiter, condominioRoutes);
 app.use('/financeiro', limiter, paymentRoutes);
-app.use('/ota', limiter, otaRoutes);
+app.use('/ota', otaLimiter, otaRoutes);
 
 app.get('/', (req, res) => {
     res.redirect('/home.html');

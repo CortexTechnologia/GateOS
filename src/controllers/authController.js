@@ -2,12 +2,14 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../config/prisma');
-const { getJwtSecret } = require('../middlewares/auth');
+const { getJwtSecret, getSuperAdminPassFingerprint } = require('../middlewares/auth');
 const emailService = require('../services/emailService');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_COOLDOWN_MS = 2 * 60 * 1000; // 2 min entre disparos para o mesmo e-mail
 const MAX_COOLDOWN_ENTRIES = 2000;
+const MAX_UNIDADES_PLANO = 5000;
+const MAX_PASSWORD_LENGTH = 128;
 const emailCooldownMap = new Map();
 
 let dailyEmailCounter = { date: '', count: 0 };
@@ -89,11 +91,11 @@ exports.register = async (req, res) => {
 
     const email = normalizeEmail(rawEmail);
 
-    if (!EMAIL_REGEX.test(email)) {
+    if (!EMAIL_REGEX.test(email) || email.length > 160) {
         return res.status(400).json({ error: 'Informe um e-mail válido.' });
     }
-    if (typeof password !== 'string' || password.length < 6) {
-        return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres.' });
+    if (typeof password !== 'string' || password.length < 6 || password.length > MAX_PASSWORD_LENGTH) {
+        return res.status(400).json({ error: 'A senha deve ter entre 6 e 128 caracteres.' });
     }
 
     try {
@@ -108,15 +110,24 @@ exports.register = async (req, res) => {
             const nomeLimpo = typeof nomeCondominio === 'string' ? nomeCondominio.trim() : '';
             const unidadesParsed = parseInt(qtdUnidades, 10);
             const cnpjLimpo = typeof cnpj === 'string' ? cnpj.replace(/\D/g, '') : null;
+            const unitTypeSafe = unitType === 'casa' ? 'casa' : (unitType === 'apto' ? 'apto' : null);
+            const unitNumberSafe = typeof unitNumber === 'string' && unitNumber.trim() ? unitNumber.trim().slice(0, 20) : null;
+            const unitBlockSafe = typeof unitBlock === 'string' && unitBlock.trim() ? unitBlock.trim().slice(0, 30) : null;
 
-            if (!nomeLimpo) {
-                return res.status(400).json({ error: 'Informe o nome do condomínio.' });
+            if (!nomeLimpo || nomeLimpo.length > 120) {
+                return res.status(400).json({ error: 'Informe um nome de condomínio válido (máx. 120 caracteres).' });
             }
-            if (!Number.isInteger(unidadesParsed) || unidadesParsed < 1) {
-                return res.status(400).json({ error: 'Informe uma quantidade de unidades válida (mínimo 1).' });
+            if (!Number.isInteger(unidadesParsed) || unidadesParsed < 1 || unidadesParsed > MAX_UNIDADES_PLANO) {
+                return res.status(400).json({ error: `Informe uma quantidade de unidades entre 1 e ${MAX_UNIDADES_PLANO}.` });
             }
             if (cnpjLimpo && cnpjLimpo.length !== 14) {
                 return res.status(400).json({ error: 'CNPJ inválido. Informe os 14 dígitos.' });
+            }
+            if (cnpjLimpo) {
+                const cnpjExists = await prisma.condominio.findFirst({ where: { cnpj: cnpjLimpo } });
+                if (cnpjExists) {
+                    return res.status(409).json({ error: 'Este CNPJ já possui uma instalação cadastrada.' });
+                }
             }
 
             const code = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -142,57 +153,78 @@ exports.register = async (req, res) => {
                         password: hash,
                         role: 'admin',
                         condominioId: condominio.id,
-                        unitType: unitType || null,
-                        unitNumber: unitNumber || null,
-                        unitBlock: unitBlock || null
+                        unitType: unitTypeSafe,
+                        unitNumber: unitNumberSafe,
+                        unitBlock: unitBlockSafe
                     }
                 });
             });
         } else {
             const codigoNormalizado = typeof codigoAcesso === 'string' ? codigoAcesso.trim().toUpperCase() : '';
             const numeroLimpo = typeof unitNumber === 'string' ? unitNumber.trim() : '';
+            const blocoLimpo = typeof unitBlock === 'string' && unitBlock.trim() ? unitBlock.trim() : null;
 
-            if (!codigoNormalizado) {
-                return res.status(400).json({ error: 'Informe o código de convite.' });
+            if (!codigoNormalizado || codigoNormalizado.length > 16) {
+                return res.status(400).json({ error: 'Informe um código de convite válido.' });
             }
-            if (!numeroLimpo) {
-                return res.status(400).json({ error: 'Informe o número da unidade.' });
+            if (!numeroLimpo || numeroLimpo.length > 20) {
+                return res.status(400).json({ error: 'Informe um número de unidade válido (máx. 20 caracteres).' });
             }
-
-            const condominio = await prisma.condominio.findFirst({ where: { accessCode: codigoNormalizado } });
-            if (!condominio) {
-                return res.status(404).json({ error: 'Código inválido.' });
-            }
-
-            if (condominio.statusPagamento === 'SUSPENSO') {
-                return res.status(403).json({ error: 'Este condomínio está suspenso no momento.' });
+            if (blocoLimpo && blocoLimpo.length > 30) {
+                return res.status(400).json({ error: 'Bloco/Torre deve ter no máximo 30 caracteres.' });
             }
 
-            if (!condominio.codeExpiresAt || new Date() > condominio.codeExpiresAt) {
-                return res.status(403).json({ error: 'Este código expirou. Peça ao síndico para gerar um novo.' });
-            }
-
-            const totalUsuariosAtuais = await prisma.user.count({
-                where: { condominioId: condominio.id, role: 'morador' }
-            });
-
-            if (condominio.qtdUnidades && totalUsuariosAtuais >= condominio.qtdUnidades) {
-                return res.status(403).json({
-                    error: `Limite atingido. O plano atual suporta no máximo ${condominio.qtdUnidades} moradores.`
-                });
-            }
-
-            await prisma.user.create({
-                data: {
-                    email,
-                    password: hash,
-                    role: 'morador',
-                    condominioId: condominio.id,
-                    unitType: unitType === 'casa' ? 'casa' : 'apto',
-                    unitNumber: numeroLimpo,
-                    unitBlock: typeof unitBlock === 'string' ? unitBlock.trim() : null
+            const txResult = await prisma.$transaction(async (tx) => {
+                const condominio = await tx.condominio.findFirst({ where: { accessCode: codigoNormalizado } });
+                if (!condominio) {
+                    return { status: 404, error: 'Código inválido.' };
                 }
+
+                // Lock pessimista por condomínio para evitar race condition (TOCTOU) no limite de unidades
+                if (typeof tx.$executeRaw === 'function') {
+                    await tx.$executeRaw`SELECT id FROM "Condominio" WHERE id = ${condominio.id} FOR UPDATE`;
+                }
+
+                const condoLocked = await tx.condominio.findUnique({ where: { id: condominio.id } });
+                if (!condoLocked || condoLocked.accessCode !== codigoNormalizado) {
+                    return { status: 404, error: 'Código inválido.' };
+                }
+                if (condoLocked.statusPagamento === 'SUSPENSO') {
+                    return { status: 403, error: 'Este condomínio está suspenso no momento.' };
+                }
+                if (!condoLocked.codeExpiresAt || new Date() > condoLocked.codeExpiresAt) {
+                    return { status: 403, error: 'Este código expirou. Peça ao síndico para gerar um novo.' };
+                }
+
+                const totalUsuariosAtuais = await tx.user.count({
+                    where: { condominioId: condoLocked.id, role: 'morador' }
+                });
+
+                if (condoLocked.qtdUnidades && totalUsuariosAtuais >= condoLocked.qtdUnidades) {
+                    return {
+                        status: 403,
+                        error: `Limite atingido. O plano atual suporta no máximo ${condoLocked.qtdUnidades} moradores.`
+                    };
+                }
+
+                await tx.user.create({
+                    data: {
+                        email,
+                        password: hash,
+                        role: 'morador',
+                        condominioId: condoLocked.id,
+                        unitType: unitType === 'casa' ? 'casa' : 'apto',
+                        unitNumber: numeroLimpo,
+                        unitBlock: blocoLimpo
+                    }
+                });
+
+                return { status: 201 };
             });
+
+            if (txResult.status !== 201) {
+                return res.status(txResult.status).json({ error: txResult.error });
+            }
         }
 
         res.status(201).json({ message: 'Conta criada com sucesso!' });
@@ -222,7 +254,8 @@ exports.login = async (req, res) => {
                 id: user.id,
                 email: user.email,
                 role: user.role,
-                condominioId: user.condominioId
+                condominioId: user.condominioId,
+                tv: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0
             },
             getJwtSecret(),
             { expiresIn: '7d' }
@@ -281,7 +314,12 @@ exports.superLogin = (req, res) => {
 
     if (email === masterEmail && typeof password === 'string' && safeEqualString(password, masterPass)) {
         const token = jwt.sign(
-            { id: 'cortex-master', email, role: 'superadmin' },
+            {
+                id: 'cortex-master',
+                email,
+                role: 'superadmin',
+                pv: getSuperAdminPassFingerprint(masterPass)
+            },
             getJwtSecret(),
             { expiresIn: '8h' }
         );
@@ -293,8 +331,8 @@ exports.superLogin = (req, res) => {
 
 exports.changeInitialPassword = async (req, res) => {
     const { newPassword } = req.body;
-    if (typeof newPassword !== 'string' || newPassword.length < 6) {
-        return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+    if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > MAX_PASSWORD_LENGTH) {
+        return res.status(400).json({ error: 'A nova senha deve ter entre 6 e 128 caracteres.' });
     }
 
     try {
@@ -302,12 +340,32 @@ exports.changeInitialPassword = async (req, res) => {
         if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
 
         const hash = await bcrypt.hash(newPassword, 10);
-        await prisma.user.update({
+        const updatedUser = await prisma.user.update({
             where: { id: user.id },
-            data: { password: hash, mustChangePassword: false }
+            data: {
+                password: hash,
+                mustChangePassword: false,
+                tokenVersion: { increment: 1 }
+            }
         });
 
-        res.json({ message: 'Senha atualizada com sucesso!' });
+        const nextTokenVersion = updatedUser && typeof updatedUser.tokenVersion === 'number'
+            ? updatedUser.tokenVersion
+            : (typeof user.tokenVersion === 'number' ? user.tokenVersion + 1 : 1);
+
+        const novoToken = jwt.sign(
+            {
+                id: user.id,
+                email: user.email,
+                role: user.role,
+                condominioId: user.condominioId,
+                tv: nextTokenVersion
+            },
+            getJwtSecret(),
+            { expiresIn: '7d' }
+        );
+
+        res.json({ message: 'Senha atualizada com sucesso!', token: novoToken });
     } catch (e) {
         console.error('Erro ao alterar senha:', e);
         res.status(500).json({ error: 'Erro ao atualizar senha.' });
@@ -348,8 +406,12 @@ exports.forgotPassword = async (req, res) => {
         const configuredUrl = process.env.FRONTEND_URL
             ? process.env.FRONTEND_URL.split(',')[0].trim()
             : '';
+        if (process.env.NODE_ENV === 'production' && !configuredUrl) {
+            console.error('[AUTH] FRONTEND_URL não definido em produção para gerar link de reset.');
+            return res.status(500).json({ error: 'Recuperação de senha indisponível no momento.' });
+        }
         const baseUrl = configuredUrl || `${req.protocol}://${req.get('host')}`;
-        const resetUrl = `${baseUrl.replace(/\/$/, '')}/login.html?resetToken=${encodeURIComponent(resetToken)}`;
+        const resetUrl = `${baseUrl.replace(/\/$/, '')}/login.html#resetToken=${encodeURIComponent(resetToken)}`;
 
         await emailService.sendPasswordResetEmail({
             to: user.email,
@@ -371,8 +433,8 @@ exports.resetPassword = async (req, res) => {
     if (typeof token !== 'string' || !token.trim()) {
         return res.status(400).json({ error: 'Link de recuperação inválido.' });
     }
-    if (typeof newPassword !== 'string' || newPassword.length < 6) {
-        return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+    if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > MAX_PASSWORD_LENGTH) {
+        return res.status(400).json({ error: 'A nova senha deve ter entre 6 e 128 caracteres.' });
     }
 
     try {
@@ -391,7 +453,11 @@ exports.resetPassword = async (req, res) => {
         const hash = await bcrypt.hash(newPassword, 10);
         await prisma.user.update({
             where: { id: user.id },
-            data: { password: hash, mustChangePassword: false }
+            data: {
+                password: hash,
+                mustChangePassword: false,
+                tokenVersion: { increment: 1 }
+            }
         });
 
         return res.json({ message: 'Senha redefinida com sucesso! Você já pode entrar.' });

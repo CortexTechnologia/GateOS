@@ -27,15 +27,19 @@ exports.listarDispositivos = async (req, res) => {
 exports.cadastrarDispositivo = async (req, res) => {
     const serialNumber = typeof req.body.serialNumber === 'string' ? req.body.serialNumber.trim().toUpperCase() : '';
     const nomeAmigavel = typeof req.body.nomeAmigavel === 'string' ? req.body.nomeAmigavel.trim() : '';
-    const securityCode = typeof req.body.securityCode === 'string' && req.body.securityCode.trim()
-        ? req.body.securityCode.trim()
-        : '1234';
+    const securityCode = typeof req.body.securityCode === 'string' ? req.body.securityCode.trim() : '';
 
     if (!serialNumber || !nomeAmigavel) {
         return res.status(400).json({ error: 'Informe o nome e o serial do dispositivo.' });
     }
+    if (nomeAmigavel.length > 80) {
+        return res.status(400).json({ error: 'O nome do dispositivo deve ter no máximo 80 caracteres.' });
+    }
     if (!SERIAL_REGEX.test(serialNumber)) {
         return res.status(400).json({ error: 'Serial inválido. Use apenas letras, números, ":" ou "-".' });
+    }
+    if (securityCode.length < 4 || securityCode.length > 32) {
+        return res.status(400).json({ error: 'Informe a senha de pareamento (entre 4 e 32 caracteres).' });
     }
 
     try {

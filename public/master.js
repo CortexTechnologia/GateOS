@@ -3,7 +3,8 @@
 // ==========================================
 
 const VALOR_POR_UNIDADE = 10.00;
-let masterToken = localStorage.getItem('cortex_master_token') || '';
+localStorage.removeItem('cortex_master_token');
+let masterToken = sessionStorage.getItem('cortex_master_token') || '';
 let condosCache = [];
 let activeStatusFilter = 'ALL';
 let searchTerm = '';
@@ -102,7 +103,7 @@ async function logarMaster(e) {
         const data = await res.json();
         if (res.ok) {
             masterToken = data.token;
-            localStorage.setItem('cortex_master_token', masterToken);
+            sessionStorage.setItem('cortex_master_token', masterToken);
 
             document.getElementById('login-area').style.display = 'none';
             document.getElementById('dashboard-area').style.display = 'block';
@@ -121,6 +122,7 @@ async function logarMaster(e) {
 }
 
 function sairMaster() {
+    sessionStorage.removeItem('cortex_master_token');
     localStorage.removeItem('cortex_master_token');
     masterToken = '';
     document.getElementById('login-area').style.display = 'grid';

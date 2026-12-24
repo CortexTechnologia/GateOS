@@ -6,7 +6,22 @@ const SENSITIVE_KEYS = new Set(['password', 'newPassword', 'novaSenha', 'senhaPr
 const MAX_SANITIZE_DEPTH = 10;
 
 const applyHelmet = helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+            scriptSrcAttr: ["'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://fonts.googleapis.com'],
+            fontSrc: ["'self'", 'https://cdn.jsdelivr.net', 'https://fonts.gstatic.com'],
+            imgSrc: ["'self'", 'data:'],
+            connectSrc: ["'self'", 'https://brasilapi.com.br'],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+            frameAncestors: ["'none'"],
+            formAction: ["'self'"]
+        }
+    },
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: false
 });
@@ -54,6 +69,14 @@ const paymentLimiter = rateLimit({
     message: { error: 'Muitas requisições de pagamento. Tente mais tarde.' }
 });
 
+const otaLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Muitas requisições de firmware OTA. Aguarde alguns minutos.' }
+});
+
 function sanitizeValue(value, key, depth = 0) {
     if (SENSITIVE_KEYS.has(key)) return value;
     if (depth > MAX_SANITIZE_DEPTH) return value;
@@ -83,5 +106,6 @@ module.exports = {
     emailLimiter,
     gateActionLimiter,
     paymentLimiter,
+    otaLimiter,
     sanitizeInput
 };

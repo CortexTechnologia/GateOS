@@ -51,6 +51,7 @@ const initMqtt = () => {
 
         if (topicParts.length === 3 && topicParts[2] === 'status') {
             const serialNumber = topicParts[1].trim().toUpperCase();
+            if (!/^[A-Z0-9:-]{3,32}$/.test(serialNumber)) return;
             const status = message.toString().slice(0, 120);
 
             try {

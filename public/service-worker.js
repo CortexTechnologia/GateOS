@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gateos-v4';
+const CACHE_NAME = 'gateos-v5';
 const ASSETS_TO_CACHE = [
   '/login.html',
   '/style.css',
@@ -33,7 +33,8 @@ self.addEventListener('fetch', (event) => {
       url.pathname.startsWith('/devices') ||
       url.pathname.startsWith('/condominio') ||
       url.pathname.startsWith('/financeiro') ||
-      url.pathname.startsWith('/cortex-api')) {
+      url.pathname.startsWith('/cortex-api') ||
+      url.pathname.startsWith('/ota')) {
     return;
   }
 

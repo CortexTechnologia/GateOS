@@ -7,6 +7,9 @@ const { authenticate, requirePasswordChanged, checkNotSuspended, isAdmin } = req
 const asaasService = require('../services/asaasService');
 const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
+const MAX_UNIDADES_PLANO = 5000;
+const MAX_PASSWORD_LENGTH = 128;
+
 router.use(authenticate, isAdmin, requirePasswordChanged, checkNotSuspended);
 
 router.get('/info', async (req, res) => {
@@ -67,33 +70,46 @@ router.post('/gerar-convite', async (req, res) => {
 router.put('/atualizar-unidades', async (req, res) => {
     const novaQuantidade = parseInt(req.body.novaQuantidade, 10);
 
-    if (!Number.isInteger(novaQuantidade) || novaQuantidade < 1) {
-        return res.status(400).json({ error: 'Quantidade inválida. Informe um número inteiro maior que zero.' });
+    if (!Number.isInteger(novaQuantidade) || novaQuantidade < 1 || novaQuantidade > MAX_UNIDADES_PLANO) {
+        return res.status(400).json({ error: `Quantidade inválida. Informe um número inteiro entre 1 e ${MAX_UNIDADES_PLANO}.` });
     }
 
     try {
-        const condominio = await prisma.condominio.findUnique({ where: { id: req.user.condominioId } });
-        if (!condominio) return res.status(404).json({ error: 'Condomínio não encontrado.' });
+        const condoCheck = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await tx.$executeRaw`SELECT id FROM "Condominio" WHERE id = ${req.user.condominioId} FOR UPDATE`;
+            }
 
-        const moradoresAtuais = await prisma.user.count({
-            where: { condominioId: condominio.id, role: 'morador' }
-        });
+            const condominio = await tx.condominio.findUnique({ where: { id: req.user.condominioId } });
+            if (!condominio) return { status: 404, error: 'Condomínio não encontrado.' };
 
-        if (novaQuantidade < moradoresAtuais) {
-            return res.status(400).json({
-                error: `Você já tem ${moradoresAtuais} moradores cadastrados. Remova acessos antigos antes de reduzir o plano.`
+            const moradoresAtuais = await tx.user.count({
+                where: { condominioId: condominio.id, role: 'morador' }
             });
-        }
 
-        if (condominio.asaasId) {
-            const novoValorTotal = novaQuantidade * VALOR_POR_UNIDADE;
-            await asaasService.atualizarValorAssinatura(condominio.asaasId, novoValorTotal);
-        }
+            if (novaQuantidade < moradoresAtuais) {
+                return {
+                    status: 400,
+                    error: `Você já tem ${moradoresAtuais} moradores cadastrados. Remova acessos antigos antes de reduzir o plano.`
+                };
+            }
 
-        await prisma.condominio.update({
-            where: { id: req.user.condominioId },
-            data: { qtdUnidades: novaQuantidade }
+            if (condominio.asaasId) {
+                const novoValorTotal = novaQuantidade * VALOR_POR_UNIDADE;
+                await asaasService.atualizarValorAssinatura(condominio.asaasId, novoValorTotal);
+            }
+
+            await tx.condominio.update({
+                where: { id: req.user.condominioId },
+                data: { qtdUnidades: novaQuantidade }
+            });
+
+            return { status: 200 };
         });
+
+        if (condoCheck.status !== 200) {
+            return res.status(condoCheck.status).json({ error: condoCheck.error });
+        }
 
         res.json({ message: 'Plano atualizado com sucesso!', unidades: novaQuantidade });
     } catch (e) {
@@ -117,15 +133,15 @@ router.get('/moradores', async (req, res) => {
 
 router.put('/moradores/:id/senha', async (req, res) => {
     const { novaSenha } = req.body;
-    if (typeof novaSenha !== 'string' || novaSenha.length < 6) {
-        return res.status(400).json({ error: 'Mínimo de 6 caracteres.' });
+    if (typeof novaSenha !== 'string' || novaSenha.length < 6 || novaSenha.length > MAX_PASSWORD_LENGTH) {
+        return res.status(400).json({ error: 'A senha deve ter entre 6 e 128 caracteres.' });
     }
 
     try {
         const hash = await bcrypt.hash(novaSenha, 10);
         const result = await prisma.user.updateMany({
             where: { id: req.params.id, condominioId: req.user.condominioId, role: 'morador' },
-            data: { password: hash }
+            data: { password: hash, tokenVersion: { increment: 1 } }
         });
         if (result.count === 0) {
             return res.status(404).json({ error: 'Morador não encontrado.' });

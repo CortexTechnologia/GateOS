@@ -141,7 +141,7 @@ test('deviceController: cadastrarDispositivo bloqueia dispositivo de outro condo
 
     const res = createMockRes();
     await deviceController.cadastrarDispositivo(
-        { body: { nomeAmigavel: 'Portão Principal', serialNumber: 'aa:bb:cc' }, user: { condominioId: 'condo-1' } },
+        { body: { nomeAmigavel: 'Portão Principal', serialNumber: 'aa:bb:cc', securityCode: 'P0rt@o99' }, user: { condominioId: 'condo-1' } },
         res
     );
     assert.equal(res.statusCode, 403);
@@ -175,7 +175,12 @@ test('paymentRoutes webhook: rejeita requisição sem token mesmo quando env nã
     loadWithMocks(path.resolve('src/routes/paymentRoutes.js'), {
         express: { Router: () => mockRouter },
         '../config/prisma': {},
-        '../middlewares/auth': { authenticate: () => {}, isAdmin: () => {} },
+        '../middlewares/auth': {
+            authenticate: () => {},
+            isAdmin: () => {},
+            requirePasswordChanged: () => {},
+            checkNotSuspended: () => {}
+        },
         '../middlewares/security': { paymentLimiter: () => {} },
         '../services/asaasService': {}
     });
@@ -244,9 +249,10 @@ test('authController: forgotPassword não enumera usuário inexistente e envia l
         resKnown
     );
     assert.equal(resKnown.statusCode, 200);
-    assert.ok(emailEnviado && emailEnviado.resetUrl.includes('resetToken='));
+    assert.ok(emailEnviado && emailEnviado.resetUrl.includes('#resetToken='));
+    assert.ok(!emailEnviado.resetUrl.includes('?resetToken='));
 
-    const token = decodeURIComponent(emailEnviado.resetUrl.split('resetToken=')[1]);
+    const token = decodeURIComponent(emailEnviado.resetUrl.split('#resetToken=')[1]);
     const resReset = createMockRes();
     await authController.resetPassword({ body: { token, newPassword: 'novaSenha123' } }, resReset);
     assert.equal(resReset.statusCode, 200);
@@ -382,7 +388,10 @@ test('authController: superLogin valida credenciais com timingSafeEqual', () => 
         bcryptjs: { hash: async (p) => p, compare: async () => true },
         jsonwebtoken: { sign: () => 'jwt-master' },
         '../config/prisma': {},
-        '../middlewares/auth': { getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars' },
+        '../middlewares/auth': {
+            getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars',
+            getSuperAdminPassFingerprint: () => 'fp-master-123456'
+        },
         '../services/emailService': {}
     });
 
@@ -501,4 +510,173 @@ test('firmwareService: valida magic byte ESP8266, compacta em .bin.gz e aciona t
         if (prevPath === undefined) delete process.env.OTA_FIRMWARE_PATH;
         else process.env.OTA_FIRMWARE_PATH = prevPath;
     }
+});
+
+test('SEC-01: webhook Asaas não reativa condomínio SUSPENSO e /checkout aplica checkNotSuspended', async () => {
+    const prevToken = process.env.ASAAS_WEBHOOK_TOKEN;
+    process.env.ASAAS_WEBHOOK_TOKEN = 'wh-token-seguro';
+
+    let updated = false;
+    const middlewaresByRoute = {};
+    const routes = {};
+    const mockRouter = {
+        post(route, ...handlers) {
+            middlewaresByRoute[`POST ${route}`] = handlers.slice(0, -1);
+            routes[`POST ${route}`] = handlers[handlers.length - 1];
+        },
+        get(route, ...handlers) {
+            middlewaresByRoute[`GET ${route}`] = handlers.slice(0, -1);
+            routes[`GET ${route}`] = handlers[handlers.length - 1];
+        }
+    };
+
+    const mwAuth = {
+        authenticate: () => {},
+        isAdmin: () => {},
+        requirePasswordChanged: () => {},
+        checkNotSuspended: () => {}
+    };
+
+    loadWithMocks(path.resolve('src/routes/paymentRoutes.js'), {
+        express: { Router: () => mockRouter },
+        '../config/prisma': {
+            condominio: {
+                findFirst: async () => ({ id: 'c-susp', statusPagamento: 'SUSPENSO' }),
+                update: async () => { updated = true; }
+            }
+        },
+        '../middlewares/auth': mwAuth,
+        '../middlewares/security': { paymentLimiter: () => {} },
+        '../services/asaasService': {}
+    });
+
+    assert.ok(middlewaresByRoute['POST /checkout'].includes(mwAuth.requirePasswordChanged));
+    assert.ok(middlewaresByRoute['POST /checkout'].includes(mwAuth.checkNotSuspended));
+    assert.ok(middlewaresByRoute['GET /resumo'].includes(mwAuth.requirePasswordChanged));
+
+    const res = createMockRes();
+    await routes['POST /webhook'](
+        {
+            headers: { 'asaas-access-token': 'wh-token-seguro' },
+            body: { event: 'PAYMENT_RECEIVED', payment: { customer: 'cus_susp' } }
+        },
+        res
+    );
+    await new Promise((r) => setImmediate(r));
+    assert.equal(res.statusCode, 200);
+    assert.equal(updated, false);
+
+    if (prevToken === undefined) delete process.env.ASAAS_WEBHOOK_TOKEN;
+    else process.env.ASAAS_WEBHOOK_TOKEN = prevToken;
+});
+
+test('SEC-02: authenticate revoga JWT antigo após incremento de tokenVersion ou troca de SUPER_ADMIN_PASS', async () => {
+    const prevMasterPass = process.env.SUPER_ADMIN_PASS;
+    process.env.SUPER_ADMIN_PASS = 'SenhaMasterAtual!1';
+
+    let decodedPayload = { id: 'u1', tv: 0 };
+    const auth = loadWithMocks(path.resolve('src/middlewares/auth.js'), {
+        dotenv: { config: () => ({}) },
+        jsonwebtoken: { verify: () => decodedPayload },
+        '../config/prisma': {
+            user: {
+                findUnique: async () => ({
+                    id: 'u1',
+                    email: 'u1@condo.com',
+                    role: 'morador',
+                    condominioId: 'c1',
+                    mustChangePassword: false,
+                    tokenVersion: 1
+                })
+            }
+        }
+    });
+
+    // Token antigo (tv=0) com user.tokenVersion=1 -> 401
+    const resRevoked = createMockRes();
+    let nextCalled = false;
+    await auth.authenticate({ headers: { authorization: 'Bearer tok-antigo' } }, resRevoked, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(resRevoked.statusCode, 401);
+
+    // Token atualizado (tv=1) -> passa
+    decodedPayload = { id: 'u1', tv: 1 };
+    const resValid = createMockRes();
+    await auth.authenticate({ headers: { authorization: 'Bearer tok-novo' } }, resValid, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+
+    // SuperAdmin com fingerprint de senha antiga -> 401
+    decodedPayload = { id: 'cortex-master', role: 'superadmin', pv: auth.getSuperAdminPassFingerprint('SenhaMasterAntiga!') };
+    const resSuperOld = createMockRes();
+    let superNext = false;
+    await auth.authenticate({ headers: { authorization: 'Bearer tok-super-old' } }, resSuperOld, () => { superNext = true; });
+    assert.equal(superNext, false);
+    assert.equal(resSuperOld.statusCode, 401);
+
+    if (prevMasterPass === undefined) delete process.env.SUPER_ADMIN_PASS;
+    else process.env.SUPER_ADMIN_PASS = prevMasterPass;
+});
+
+test('SEC-05/07/08/11: trava de unidades/CNPJ, fail-closed FRONTEND_URL em prod e securityCode obrigatório', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevFront = process.env.FRONTEND_URL;
+
+    const authController = loadWithMocks(path.resolve('src/controllers/authController.js'), {
+        bcryptjs: { hash: async (p) => p, compare: async () => true },
+        jsonwebtoken: { sign: () => 'tok' },
+        '../config/prisma': {
+            user: {
+                findUnique: async ({ where }) => (where.email === 'ok@condo.com' ? { id: 'u1', email: 'ok@condo.com', password: 'h' } : null)
+            },
+            condominio: {
+                findFirst: async ({ where }) => (where.cnpj === '12345678000199' ? { id: 'dup' } : null)
+            }
+        },
+        '../middlewares/auth': {
+            getJwtSecret: () => 'segredo-teste-com-mais-de-16-chars',
+            getSuperAdminPassFingerprint: () => 'fp'
+        },
+        '../services/emailService': { sendPasswordResetEmail: async () => {} }
+    });
+
+    // qtdUnidades acima do teto (5000) -> 400
+    const resTooMany = createMockRes();
+    await authController.register({
+        body: { tipo: 'novo_condominio', email: 'a@b.com', password: 'Password123', nomeCondominio: 'Teste', qtdUnidades: 99999 }
+    }, resTooMany);
+    assert.equal(resTooMany.statusCode, 400);
+
+    // CNPJ duplicado -> 409
+    const resDupCnpj = createMockRes();
+    await authController.register({
+        body: { tipo: 'novo_condominio', email: 'a@b.com', password: 'Password123', nomeCondominio: 'Teste', cnpj: '12.345.678/0001-99', qtdUnidades: 10 }
+    }, resDupCnpj);
+    assert.equal(resDupCnpj.statusCode, 409);
+
+    // Produção sem FRONTEND_URL -> falha fechada (500) em vez de confiar no Host header
+    process.env.NODE_ENV = 'production';
+    delete process.env.FRONTEND_URL;
+    const resNoFront = createMockRes();
+    await authController.forgotPassword(
+        { body: { email: 'ok@condo.com' }, protocol: 'https', get: () => 'atacante.evil' },
+        resNoFront
+    );
+    assert.equal(resNoFront.statusCode, 500);
+
+    // deviceController exige securityCode >= 4 chars (sem fallback '1234')
+    const deviceController = loadWithMocks(path.resolve('src/controllers/deviceController.js'), {
+        '../config/prisma': {},
+        '../config/mqtt': { mqttClient: { connected: true } }
+    });
+    const resNoPin = createMockRes();
+    await deviceController.cadastrarDispositivo(
+        { body: { nomeAmigavel: 'Portão', serialNumber: 'AA:BB:CC:DD:EE:FF', securityCode: '' }, user: { condominioId: 'c1' } },
+        resNoPin
+    );
+    assert.equal(resNoPin.statusCode, 400);
+
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevFront === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = prevFront;
 });

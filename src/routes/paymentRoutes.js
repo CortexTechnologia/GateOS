@@ -2,12 +2,12 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const prisma = require('../config/prisma');
-const { authenticate, isAdmin } = require('../middlewares/auth');
+const { authenticate, isAdmin, requirePasswordChanged, checkNotSuspended } = require('../middlewares/auth');
 const { paymentLimiter } = require('../middlewares/security');
 const asaasService = require('../services/asaasService');
 const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
-router.post('/checkout', authenticate, isAdmin, paymentLimiter, async (req, res) => {
+router.post('/checkout', authenticate, isAdmin, requirePasswordChanged, checkNotSuspended, paymentLimiter, async (req, res) => {
     try {
         const condominio = await prisma.condominio.findUnique({ where: { id: req.user.condominioId } });
         if (!condominio) return res.status(404).json({ error: 'Condomínio não encontrado.' });
@@ -71,6 +71,11 @@ router.post('/webhook', async (req, res) => {
             const condominio = await prisma.condominio.findFirst({ where: { asaasId: payment.customer } });
             if (!condominio) return;
 
+            if (condominio.statusPagamento === 'SUSPENSO') {
+                console.warn(`[WEBHOOK] Evento ${event} ignorado para condomínio SUSPENSO (${condominio.id}).`);
+                return;
+            }
+
             switch (event) {
                 case 'PAYMENT_RECEIVED':
                 case 'PAYMENT_CONFIRMED':
@@ -94,7 +99,7 @@ router.post('/webhook', async (req, res) => {
     });
 });
 
-router.get('/resumo', authenticate, isAdmin, async (req, res) => {
+router.get('/resumo', authenticate, isAdmin, requirePasswordChanged, async (req, res) => {
     try {
         const condominio = await prisma.condominio.findUnique({ where: { id: req.user.condominioId } });
 

@@ -10,6 +10,7 @@ const firmwareService = require('../services/firmwareService');
 
 const STATUS_VALIDOS = new Set(['TRIAL', 'EM_DIA', 'PENDENTE', 'SUSPENSO']);
 const SERIAL_REGEX = /^[A-Z0-9:-]{3,32}$/;
+const MAX_UNIDADES_PLANO = 5000;
 const { VALOR_POR_UNIDADE } = require('../config/pricing');
 
 router.use(authenticate, isSuperAdmin);
@@ -49,11 +50,11 @@ router.post('/condominios', async (req, res) => {
     const nomeLimpo = typeof nome === 'string' ? nome.trim() : '';
     const qtdParsed = parseInt(qtdUnidades, 10);
 
-    if (!nomeLimpo || !emailNorm || typeof senhaProvisoria !== 'string' || senhaProvisoria.length < 6) {
-        return res.status(400).json({ error: 'Dados inválidos. Informe nome, e-mail e senha (mín. 6 caracteres).' });
+    if (!nomeLimpo || nomeLimpo.length > 120 || !emailNorm || emailNorm.length > 160 || typeof senhaProvisoria !== 'string' || senhaProvisoria.length < 6 || senhaProvisoria.length > 128) {
+        return res.status(400).json({ error: 'Dados inválidos. Informe nome, e-mail e senha (6 a 128 caracteres).' });
     }
-    if (!Number.isInteger(qtdParsed) || qtdParsed < 1) {
-        return res.status(400).json({ error: 'Quantidade de unidades deve ser maior que zero.' });
+    if (!Number.isInteger(qtdParsed) || qtdParsed < 1 || qtdParsed > MAX_UNIDADES_PLANO) {
+        return res.status(400).json({ error: `Quantidade de unidades deve estar entre 1 e ${MAX_UNIDADES_PLANO}.` });
     }
 
     try {
@@ -114,13 +115,16 @@ router.put('/condominios/:id', async (req, res) => {
 
         const dataUpdate = {};
         if (typeof nome === 'string' && nome.trim()) {
+            if (nome.trim().length > 120) {
+                return res.status(400).json({ error: 'Nome do condomínio deve ter no máximo 120 caracteres.' });
+            }
             dataUpdate.nome = nome.trim();
         }
 
         if (qtdUnidades !== undefined) {
             const parsedQtd = parseInt(qtdUnidades, 10);
-            if (!Number.isInteger(parsedQtd) || parsedQtd < 1) {
-                return res.status(400).json({ error: 'Quantidade de unidades inválida.' });
+            if (!Number.isInteger(parsedQtd) || parsedQtd < 1 || parsedQtd > MAX_UNIDADES_PLANO) {
+                return res.status(400).json({ error: `Quantidade de unidades inválida (1 a ${MAX_UNIDADES_PLANO}).` });
             }
             const moradoresAtuais = await prisma.user.count({
                 where: { condominioId: condominio.id, role: 'morador' }

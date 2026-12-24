@@ -24,7 +24,7 @@
 // --- CONFIGURAÇÕES DE HARDWARE E OTA ---
 #define PINO_RELE 3        
 #define BAUD_RATE 115200
-#define FIRMWARE_VERSION "2.1.0"
+#define FIRMWARE_VERSION "2.2.0"
 #define URL_FIRMWARE "https://gateos.com.br/ota/firmware.bin.gz"
 
 // --- VARIÁVEIS GLOBAIS DE MEMÓRIA ---
@@ -199,7 +199,9 @@ void sincronizarRelogioNTP() {
 
 void iniciarModoCondominio() {
   Serial.println("[MODO] GateOS MQTT (Condominio) - v" FIRMWARE_VERSION);
-  sincronizarRelogioNTP();
+  if (WiFi.status() == WL_CONNECTED) {
+    sincronizarRelogioNTP();
+  }
   if (!mqttRootCert) {
     mqttRootCert = new BearSSL::X509List(HIVEMQ_CERT_CA);
   }
@@ -224,12 +226,17 @@ void gerenciarMQTT() {
     return;
   }
 
+  if (time(nullptr) < 1700000000L) {
+    sincronizarRelogioNTP();
+  }
+
   if (!mqttClient.connected()) {
     unsigned long agora = millis();
     if (agora - lastMqttAttempt >= 3000) {
       lastMqttAttempt = agora;
       Serial.print("[MQTT] Conectando ao Broker GateOS... ");
-      String clientId = "GateOS_Pro_" + macAddress;
+      // ClientID = MAC Address para atender ACL estrita (pattern gate/%c/cmd e gate/%c/status)
+      String clientId = macAddress;
       if (mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, mqtt_topic_status.c_str(), 0, true, "OFFLINE")) {
         Serial.println("Conectado!");
         mqttClient.subscribe(mqtt_topic_abrir.c_str());
@@ -328,10 +335,18 @@ void setupPortalCativo() {
   }
   WiFi.scanDelete();
 
-  // Sobe o AP protegido por senha WPA2 usando o IP padrão 192.168.4.1
+  // Sobe o AP protegido por senha WPA2 exclusiva derivada do MAC da placa
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("GateOS_Setup", "12345678");
+  String macLimpo = macAddress;
+  macLimpo.replace(":", "");
+  String sufixo4 = macLimpo.length() >= 4 ? macLimpo.substring(macLimpo.length() - 4) : "0000";
+  String sufixo6 = macLimpo.length() >= 6 ? macLimpo.substring(macLimpo.length() - 6) : "000000";
+  String apSsid = "GateOS_Setup_" + sufixo4;
+  String apPass = "GateOS-" + sufixo6;
+  WiFi.softAP(apSsid.c_str(), apPass.c_str());
   delay(100);
+  Serial.print("[WIFI] SoftAP SSID: ");
+  Serial.println(apSsid);
 
   // DNS redireciona qualquer domínio para o IP do SoftAP
   dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
@@ -400,12 +415,15 @@ void setup() {
 
     if (WiFi.status() == WL_CONNECTED) {
       Serial.println("\n[WIFI] Conectado!");
-      if (modo_uso_str == "casa") iniciarModoCasa();
-      else if (modo_uso_str == "condo") iniciarModoCondominio();
     } else {
-      Serial.println("\n[ERRO] Falha no Wi-Fi. Abrindo Portal Cativo...");
-      setupPortalCativo();
+      // Nao abre o Portal Cativo em queda temporaria de roteador/energia (evita sequestro Wi-Fi)
+      // Para reconfigurar uma placa ja configurada, use o Hard Reset (4 ciclos de energia).
+      Serial.println("\n[WIFI] Roteador ainda indisponivel. Mantendo reconexao automatica em background...");
+      WiFi.setAutoReconnect(true);
     }
+
+    if (modo_uso_str == "casa") iniciarModoCasa();
+    else if (modo_uso_str == "condo") iniciarModoCondominio();
   }
 }
 

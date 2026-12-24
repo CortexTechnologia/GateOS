@@ -25,8 +25,9 @@ function handleUnauthorized() {
 
 document.addEventListener('DOMContentLoaded', () => {
     const urlParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash ? window.location.hash.slice(1) : '');
 
-    const resetTokenParam = urlParams.get('resetToken');
+    const resetTokenParam = hashParams.get('resetToken') || urlParams.get('resetToken');
     if (resetTokenParam) {
         pendingResetToken = resetTokenParam;
         window.history.replaceState({}, document.title, window.location.pathname);
@@ -372,6 +373,9 @@ async function adicionarDevice() {
     if (!nome || !serialNumber) {
         return showToast('Informe o nome e o serial do dispositivo.', 'error');
     }
+    if (securityCode.length < 4 || securityCode.length > 32) {
+        return showToast('Informe a senha de pareamento (entre 4 e 32 caracteres).', 'error');
+    }
 
     try {
         const res = await fetch(`${API_URL}/devices`, {
@@ -603,6 +607,11 @@ async function salvarNovaSenha() {
         if (res.status === 401) return handleUnauthorized();
 
         if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data.token) {
+                token = data.token;
+                localStorage.setItem('gateos_token', token);
+            }
             const cancelBtn = document.getElementById('cancel-pass-btn');
             if (cancelBtn) cancelBtn.style.display = 'inline-flex';
             document.getElementById('modal-force-pass').classList.remove('active');
