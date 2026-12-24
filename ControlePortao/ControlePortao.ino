@@ -24,7 +24,7 @@
 // --- CONFIGURAÇÕES DE HARDWARE E OTA ---
 #define PINO_RELE 3        
 #define BAUD_RATE 115200
-#define FIRMWARE_VERSION "2.2.0"
+#define FIRMWARE_VERSION "2.2.1"
 #define URL_FIRMWARE "https://gateos.com.br/ota/firmware.bin.gz"
 
 // --- VARIÁVEIS GLOBAIS DE MEMÓRIA ---
@@ -335,18 +335,11 @@ void setupPortalCativo() {
   }
   WiFi.scanDelete();
 
-  // Sobe o AP protegido por senha WPA2 exclusiva derivada do MAC da placa
+  // Sobe o AP de configuração inicial usando o IP padrão 192.168.4.1
+  // (Abre apenas em placa sem configuração ou após Hard Reset de 4 ciclos)
   WiFi.mode(WIFI_AP);
-  String macLimpo = macAddress;
-  macLimpo.replace(":", "");
-  String sufixo4 = macLimpo.length() >= 4 ? macLimpo.substring(macLimpo.length() - 4) : "0000";
-  String sufixo6 = macLimpo.length() >= 6 ? macLimpo.substring(macLimpo.length() - 6) : "000000";
-  String apSsid = "GateOS_Setup_" + sufixo4;
-  String apPass = "GateOS-" + sufixo6;
-  WiFi.softAP(apSsid.c_str(), apPass.c_str());
+  WiFi.softAP("GateOS_Setup", "12345678");
   delay(100);
-  Serial.print("[WIFI] SoftAP SSID: ");
-  Serial.println(apSsid);
 
   // DNS redireciona qualquer domínio para o IP do SoftAP
   dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
